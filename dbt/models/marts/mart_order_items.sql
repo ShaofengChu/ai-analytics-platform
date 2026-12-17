@@ -26,13 +26,15 @@ with order_items as (
         created_date,
         shipped_at,
         delivered_at,
-        returned_at
+        returned_at,
+        data_source
     from {{ ref('stg_order_items') }}
     {% if is_incremental() %}
     where created_date >= (
         select coalesce(date_sub(max(created_date), interval 3 day), date('1970-01-01'))
         from {{ this }}
     )
+       or data_source = 'stream'
     {% endif %}
 ),
 
@@ -102,7 +104,7 @@ select
     end as gross_margin,
     (oi.order_status = 'Returned') as is_returned,
     (oi.order_status = 'Cancelled') as is_cancelled,
-    'batch' as data_source,
+    oi.data_source,
     coalesce(p.product_name, 'Unknown') as product_name,
     coalesce(p.product_brand, 'Unknown') as product_brand,
     coalesce(p.product_category, 'Unknown') as product_category,

@@ -1,7 +1,8 @@
 .PHONY: up-core up-stream up-obs up-obs-lite up-graph up-catalog up-lakehouse \
         down ps compose-check \
         dbt-debug dbt-parse dbt-compile dbt-build dbt-build-full dbt-test dbt-snapshot \
-        test-m1 verify-m1 rag-sync eval ui
+        init-topics submit-flink produce-anomaly run-bq-sink \
+        test-m1 test-m1-5 verify-m1 verify-m1-5 rag-sync eval ui
 
 -include .env
 export
@@ -15,7 +16,7 @@ up-core:
 	$(DOCKER_COMPOSE) --profile core up -d
 
 up-stream:
-	$(DOCKER_COMPOSE) --profile streaming up -d
+	$(DOCKER_COMPOSE) --profile streaming up -d --build
 
 up-obs:
 	$(DOCKER_COMPOSE) --profile observability up -d
@@ -69,11 +70,29 @@ dbt-test:
 dbt-snapshot:
 	$(DBT) snapshot
 
-# --- M1 Acceptance Gates ---
+# --- M1.5 Streaming Pipeline (Kafka KRaft + Flink + Storage Write API) ---
+init-topics:
+	docker exec ai_platform_kafka bash /opt/kafka/topics_init.sh
+
+submit-flink:
+	docker exec ai_platform_flink_jm /opt/flink/bin/sql-client.sh -f /opt/flink/jobs/realtime_metrics.sql
+
+produce-anomaly:
+	uv run --env-file .env python streaming/event_producer.py --mode anomaly --duration 15 --rate 12
+
+run-bq-sink:
+	uv run --env-file .env python streaming/flink_jobs/bq_storage_sink.py --once
+
+# --- M1 & M1.5 Acceptance Gates ---
 test-m1:
 	$(PYTEST) tests/test_m1_foundation.py
 
+test-m1-5:
+	$(PYTEST) tests/test_m1_5_streaming.py
+
 verify-m1: up-core dbt-debug dbt-build dbt-build test-m1
+
+verify-m1-5: up-core up-stream init-topics submit-flink produce-anomaly run-bq-sink dbt-build test-m1-5
 
 # --- Forward-Compatible Stubs (M2+) ---
 rag-sync:

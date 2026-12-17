@@ -2,7 +2,7 @@ version: 2
 
 models:
   - name: mart_order_items
-    description: "Certified order-item fact table (EN/JA: 認証済み受注明細ファクトテーブル). Single source of truth for Power BI and Analytics Agent."
+    description: "Certified order-item fact table (EN/JA: 認証済み受注明細ファクトテーブル), unifying historical batch and Kafka-Flink streaming events."
     config:
       materialized: incremental
       unique_key: order_item_id
@@ -20,7 +20,7 @@ models:
         owner: "analytics_eng"
         domain: "ecommerce_core"
         allowed_roles: ["analyst", "exec", "ops"]
-        freshness_sla_hours: 24
+        freshness_sla_hours: 1
     columns:
       - name: order_item_id
         data_type: int64
@@ -120,6 +120,9 @@ models:
         description: "Originating pipeline ('batch' or 'stream')."
         data_tests:
           - not_null
+          - accepted_values:
+              arguments:
+                values: ["batch", "stream"]
       - name: product_name
         data_type: string
         description: "Product display name (商品名)."

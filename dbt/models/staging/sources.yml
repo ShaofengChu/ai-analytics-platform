@@ -16,3 +16,13 @@ sources:
         description: "Raw user profiles (PII omitted in staging)."
       - name: distribution_centers
         description: "Raw fulfillment distribution centers."
+
+  - name: raw_stream
+    description: "Real-time Kafka events written via BigQuery Storage Write API (or local DuckDB lakehouse)."
+    database: "{{ 'lakehouse' if target.type == 'duckdb' else env_var('BQ_PROJECT_ID', 'valued-visitor-372103') }}"
+    schema: "{{ 'raw_stream' if target.type == 'duckdb' else env_var('BQ_STREAM_DATASET', 'ai_analytics_raw_stream') }}"
+    tables:
+      - name: raw_stream_orders
+        description: "Real-time order events ingested via BigQuery Storage Write API."
+      - name: raw_stream_returns
+        description: "Real-time return events ingested via BigQuery Storage Write API."

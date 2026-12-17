@@ -52,3 +52,19 @@ models:
         data_tests:
           - not_null
           - unique
+
+  - name: stg_stream_orders
+    description: "Deduplicated staging view of real-time Kafka order events from BigQuery Storage Write API."
+    columns:
+      - name: order_item_id
+        data_tests:
+          - not_null
+          - unique
+
+  - name: stg_stream_returns
+    description: "Deduplicated staging view of real-time Kafka return events from BigQuery Storage Write API."
+    columns:
+      - name: order_item_id
+        data_tests:
+          - not_null
+          - unique

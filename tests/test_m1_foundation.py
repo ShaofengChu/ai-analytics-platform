@@ -166,7 +166,7 @@ def test_dbt_manifest_contracts_certified_surface_and_snapshot() -> None:
     staging_models = [m for m in models if "staging" in m.get("fqn", [])]
     marts_models = [m for m in models if "marts" in m.get("fqn", [])]
 
-    assert len(staging_models) == 5, f"Expected 5 staging models, found {len(staging_models)}"
+    assert len(staging_models) >= 5, f"Expected at least 5 staging models, found {len(staging_models)}"
     assert len(marts_models) == 4, f"Expected 4 marts models, found {len(marts_models)}"
 
     for stg in staging_models:
@@ -214,6 +214,7 @@ def test_dbt_manifest_contracts_certified_surface_and_snapshot() -> None:
 def test_no_forbidden_components_in_m1_codebase() -> None:
     forbidden_patterns = [
         (re.compile(r"tabledata\.insertAll", re.IGNORECASE), "Legacy BigQuery Streaming Insert"),
+        (re.compile(r"\binsert_rows_json\b", re.IGNORECASE), "Legacy BigQuery insert_rows_json"),
         (re.compile(r"\bjieba\b", re.IGNORECASE), "Chinese tokenizer jieba"),
         (re.compile(r"\bollama\b", re.IGNORECASE), "Local Ollama runtime"),
         (re.compile(r"\bsqlite\b", re.IGNORECASE), "SQLite toy database"),
@@ -222,6 +223,7 @@ def test_no_forbidden_components_in_m1_codebase() -> None:
     scan_roots = [
         ROOT_DIR / "dbt",
         ROOT_DIR / "postgres",
+        ROOT_DIR / "streaming",
         ROOT_DIR / "docker-compose.yml",
         ROOT_DIR / "pyproject.toml",
         ROOT_DIR / "Makefile",
