@@ -1,0 +1,54 @@
+version: 2
+
+models:
+  - name: stg_orders
+    description: "Staging view of order headers (EN/JA: 注文ヘッダーステージングビュー). Not certified for direct Agent queries."
+    columns:
+      - name: order_id
+        data_tests:
+          - not_null
+          - unique
+      - name: order_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["Complete", "Cancelled", "Returned", "Processing", "Shipped"]
+
+  - name: stg_order_items
+    description: "Staging view of order line items (EN/JA: 受注明細ステージングビュー). Not certified for direct Agent queries."
+    columns:
+      - name: order_item_id
+        data_tests:
+          - not_null
+          - unique
+      - name: order_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["Complete", "Cancelled", "Returned", "Processing", "Shipped"]
+
+  - name: stg_products
+    description: "Staging view of product catalog (EN/JA: 商品マスタステージングビュー). Not certified for direct Agent queries."
+    columns:
+      - name: product_id
+        data_tests:
+          - not_null
+          - unique
+
+  - name: stg_users
+    description: "Staging view of anonymized user profiles (EN/JA: 匿名化ユーザー属性ステージングビュー). PII columns excluded."
+    columns:
+      - name: user_id
+        data_tests:
+          - not_null
+          - unique
+
+  - name: stg_distribution_centers
+    description: "Staging view of fulfillment distribution centers (EN/JA: 物流センターステージングビュー)."
+    columns:
+      - name: distribution_center_id
+        data_tests:
+          - not_null
+          - unique

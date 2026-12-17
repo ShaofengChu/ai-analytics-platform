@@ -1,0 +1,18 @@
+version: 2
+
+sources:
+  - name: thelook_ecommerce
+    description: "Google BigQuery public dataset bigquery-public-data.thelook_ecommerce (or local DuckDB lakehouse mirror)."
+    database: "{{ 'lakehouse' if target.type == 'duckdb' else 'bigquery-public-data' }}"
+    schema: "{{ 'raw_thelook_ecommerce' if target.type == 'duckdb' else 'thelook_ecommerce' }}"
+    tables:
+      - name: orders
+        description: "Raw order headers."
+      - name: order_items
+        description: "Raw order line items."
+      - name: products
+        description: "Raw product catalog."
+      - name: users
+        description: "Raw user profiles (PII omitted in staging)."
+      - name: distribution_centers
+        description: "Raw fulfillment distribution centers."

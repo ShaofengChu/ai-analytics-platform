@@ -1,0 +1,41 @@
+ai_analytics_platform:
+  target: "{{ 'lakehouse' if env_var('USE_LOCAL_LAKEHOUSE', 'false') | lower == 'true' else env_var('DBT_TARGET', 'bigquery') }}"
+  outputs:
+    bigquery:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('BQ_PROJECT_ID', 'valued-visitor-372103') }}"
+      dataset: "{{ env_var('BQ_DATASET', 'ai_analytics') }}"
+      location: "{{ env_var('BQ_LOCATION', 'US') }}"
+      threads: 4
+      priority: interactive
+      timeout_seconds: 300
+      maximum_bytes_billed: 524288000
+
+    bigquery_sa:
+      type: bigquery
+      method: service-account
+      keyfile: "{{ env_var('GOOGLE_APPLICATION_CREDENTIALS', '') }}"
+      project: "{{ env_var('BQ_PROJECT_ID', 'valued-visitor-372103') }}"
+      dataset: "{{ env_var('BQ_DATASET', 'ai_analytics') }}"
+      location: "{{ env_var('BQ_LOCATION', 'US') }}"
+      threads: 4
+      priority: interactive
+      timeout_seconds: 300
+      maximum_bytes_billed: 524288000
+
+    lakehouse:
+      type: duckdb
+      path: "{{ env_var('DUCKDB_WAREHOUSE_PATH', './data/lakehouse.duckdb') }}"
+      schema: main
+      threads: 4
+      extensions:
+        - httpfs
+        - parquet
+        - iceberg
+      settings:
+        s3_endpoint: "{{ env_var('MINIO_ENDPOINT', 'localhost:9000') }}"
+        s3_access_key_id: "{{ env_var('MINIO_ROOT_USER', 'minioadmin') }}"
+        s3_secret_access_key: "{{ env_var('MINIO_ROOT_PASSWORD', 'minioadmin123') }}"
+        s3_url_style: path
+        s3_use_ssl: false

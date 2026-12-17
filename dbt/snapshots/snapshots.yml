@@ -1,0 +1,14 @@
+snapshots:
+  - name: snap_products
+    relation: ref('stg_products')
+    description: "SCD Type 2 snapshot tracking historical product pricing, cost, category, and fulfillment center changes."
+    config:
+      schema: snapshots
+      unique_key: product_id
+      strategy: check
+      check_cols:
+        - retail_price
+        - unit_cost
+        - product_category
+        - product_department
+        - distribution_center_id

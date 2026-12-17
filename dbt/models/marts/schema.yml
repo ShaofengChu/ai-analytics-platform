@@ -1,0 +1,370 @@
+version: 2
+
+models:
+  - name: mart_order_items
+    description: "Certified order-item fact table (EN/JA: 認証済み受注明細ファクトテーブル). Single source of truth for Power BI and Analytics Agent."
+    config:
+      materialized: incremental
+      unique_key: order_item_id
+      on_schema_change: fail
+      partition_by:
+        field: created_date
+        data_type: date
+        granularity: day
+      cluster_by: ["product_category", "order_status"]
+      contract:
+        enforced: true
+      meta:
+        certified: true
+        tier: "Tier1"
+        owner: "analytics_eng"
+        domain: "ecommerce_core"
+        allowed_roles: ["analyst", "exec", "ops"]
+        freshness_sla_hours: 24
+    columns:
+      - name: order_item_id
+        data_type: int64
+        description: "Unique order line item ID (注文明細ID)."
+        data_tests:
+          - not_null
+          - unique
+      - name: order_id
+        data_type: int64
+        description: "Order header ID (注文ID)."
+        data_tests:
+          - not_null
+      - name: user_id
+        data_type: int64
+        description: "Anonymized customer ID (ユーザーID)."
+        data_tests:
+          - not_null
+      - name: product_id
+        data_type: int64
+        description: "Product ID (商品ID)."
+        data_tests:
+          - not_null
+      - name: inventory_item_id
+        data_type: int64
+        description: "Physical inventory unit ID."
+      - name: order_status
+        data_type: string
+        description: "Line item status (注文ステータス)."
+        data_tests:
+          - not_null
+      - name: created_at
+        data_type: timestamp
+        description: "Order item creation timestamp (UTC)."
+        data_tests:
+          - not_null
+      - name: created_date
+        data_type: date
+        description: "Order creation date (UTC). Partition key for cost-safe queries."
+        data_tests:
+          - not_null
+      - name: shipped_at
+        data_type: timestamp
+        description: "Shipment timestamp (UTC)."
+      - name: delivered_at
+        data_type: timestamp
+        description: "Delivery timestamp (UTC)."
+      - name: returned_at
+        data_type: timestamp
+        description: "Return timestamp (UTC)."
+      - name: sale_price
+        data_type: numeric
+        description: "Item sale price in USD (販売価格)."
+        data_tests:
+          - not_null
+      - name: unit_cost
+        data_type: numeric
+        description: "Product unit cost in USD (原価)."
+        data_tests:
+          - not_null
+      - name: gross_revenue
+        data_type: numeric
+        description: "GMV excluding cancelled items (USD) / キャンセル除外GMV."
+        data_tests:
+          - not_null
+      - name: return_amount
+        data_type: numeric
+        description: "Returned item amount in USD / 返品金額."
+        data_tests:
+          - not_null
+      - name: net_revenue
+        data_type: numeric
+        description: "Net revenue excluding cancelled and returned items (USD) / キャンセル・返品除外後の純売上."
+        data_tests:
+          - not_null
+      - name: cogs
+        data_type: numeric
+        description: "Cost of goods sold for net revenue items (USD) / 売上原価."
+        data_tests:
+          - not_null
+      - name: gross_margin
+        data_type: numeric
+        description: "Gross margin = net_revenue - cogs (USD) / 粗利."
+        data_tests:
+          - not_null
+      - name: is_returned
+        data_type: bool
+        description: "True when order_status = 'Returned'."
+        data_tests:
+          - not_null
+      - name: is_cancelled
+        data_type: bool
+        description: "True when order_status = 'Cancelled'."
+        data_tests:
+          - not_null
+      - name: data_source
+        data_type: string
+        description: "Originating pipeline ('batch' or 'stream')."
+        data_tests:
+          - not_null
+      - name: product_name
+        data_type: string
+        description: "Product display name (商品名)."
+      - name: product_brand
+        data_type: string
+        description: "Product brand (ブランド)."
+      - name: product_category
+        data_type: string
+        description: "Product category (商品カテゴリ)."
+        data_tests:
+          - not_null
+      - name: product_department
+        data_type: string
+        description: "Department (Men / Women)."
+        data_tests:
+          - not_null
+      - name: product_sku
+        data_type: string
+        description: "Stock Keeping Unit code (SKU)."
+      - name: distribution_center_id
+        data_type: int64
+        description: "Fulfillment distribution center ID."
+      - name: distribution_center_name
+        data_type: string
+        description: "Fulfillment distribution center name (物流拠点名)."
+      - name: user_country
+        data_type: string
+        description: "Customer country (顧客国)."
+      - name: user_traffic_source
+        data_type: string
+        description: "Marketing acquisition channel."
+      - name: user_gender
+        data_type: string
+        description: "Customer gender."
+
+  - name: mart_daily_category_kpis
+    description: "Certified daily category KPI mart (EN/JA: 認証済み日次カテゴリ別KPIマート) for GMV, Net Revenue, and Return Rate."
+    config:
+      materialized: table
+      partition_by:
+        field: metric_date
+        data_type: date
+        granularity: day
+      cluster_by: ["product_category", "product_department"]
+      contract:
+        enforced: true
+      meta:
+        certified: true
+        tier: "Tier1"
+        owner: "analytics_eng"
+        domain: "ecommerce_core"
+        allowed_roles: ["analyst", "exec", "ops"]
+        freshness_sla_hours: 24
+    columns:
+      - name: kpi_grain_key
+        data_type: string
+        description: "Deterministic composite primary key (metric_date|category|department|country)."
+        data_tests:
+          - not_null
+          - unique
+      - name: metric_date
+        data_type: date
+        description: "Metric calendar date (UTC)."
+        data_tests:
+          - not_null
+      - name: product_category
+        data_type: string
+        description: "Product category (商品カテゴリ)."
+        data_tests:
+          - not_null
+      - name: product_department
+        data_type: string
+        description: "Product department (部門)."
+        data_tests:
+          - not_null
+      - name: user_country
+        data_type: string
+        description: "Customer country (国)."
+        data_tests:
+          - not_null
+      - name: order_count
+        data_type: int64
+        description: "Distinct order count (注文件数)."
+        data_tests:
+          - not_null
+      - name: item_count
+        data_type: int64
+        description: "Total order line item count (明細数)."
+        data_tests:
+          - not_null
+      - name: non_cancelled_item_count
+        data_type: int64
+        description: "Non-cancelled order line item count."
+        data_tests:
+          - not_null
+      - name: returned_item_count
+        data_type: int64
+        description: "Returned line item count (返品数)."
+        data_tests:
+          - not_null
+      - name: cancelled_item_count
+        data_type: int64
+        description: "Cancelled line item count (キャンセル数)."
+        data_tests:
+          - not_null
+      - name: gmv_usd
+        data_type: numeric
+        description: "Daily GMV in USD (総取引額)."
+        data_tests:
+          - not_null
+      - name: net_revenue_usd
+        data_type: numeric
+        description: "Daily Net Revenue in USD (純売上)."
+        data_tests:
+          - not_null
+      - name: return_amount_usd
+        data_type: numeric
+        description: "Daily Return Amount in USD (返品額)."
+        data_tests:
+          - not_null
+      - name: cogs_usd
+        data_type: numeric
+        description: "Daily COGS in USD (売上原価)."
+        data_tests:
+          - not_null
+      - name: gross_margin_usd
+        data_type: numeric
+        description: "Daily Gross Margin in USD (粗利額)."
+        data_tests:
+          - not_null
+      - name: return_rate
+        data_type: float64
+        description: "Return rate = returned_item_count / non_cancelled_item_count (返品率)."
+        data_tests:
+          - not_null
+      - name: cancellation_rate
+        data_type: float64
+        description: "Cancellation rate = cancelled_item_count / item_count (キャンセル率)."
+        data_tests:
+          - not_null
+
+  - name: dim_products
+    description: "Certified product dimension table (EN/JA: 認証済み商品ディメンション)."
+    config:
+      materialized: table
+      cluster_by: ["product_category", "product_department"]
+      contract:
+        enforced: true
+      meta:
+        certified: true
+        tier: "Tier1"
+        owner: "analytics_eng"
+        domain: "ecommerce_core"
+        allowed_roles: ["analyst", "exec", "ops"]
+        freshness_sla_hours: 24
+    columns:
+      - name: product_id
+        data_type: int64
+        description: "Unique product ID."
+        data_tests:
+          - not_null
+          - unique
+      - name: product_name
+        data_type: string
+        description: "Product name (商品名)."
+      - name: product_brand
+        data_type: string
+        description: "Product brand (ブランド)."
+      - name: product_category
+        data_type: string
+        description: "Product category (カテゴリ)."
+        data_tests:
+          - not_null
+      - name: product_department
+        data_type: string
+        description: "Department (Men / Women)."
+        data_tests:
+          - not_null
+      - name: product_sku
+        data_type: string
+        description: "SKU code."
+      - name: distribution_center_id
+        data_type: int64
+        description: "Fulfillment center ID."
+      - name: distribution_center_name
+        data_type: string
+        description: "Fulfillment center name."
+      - name: unit_cost
+        data_type: numeric
+        description: "Unit cost in USD."
+        data_tests:
+          - not_null
+      - name: retail_price
+        data_type: numeric
+        description: "Catalog retail price in USD."
+        data_tests:
+          - not_null
+      - name: unit_margin
+        data_type: numeric
+        description: "Unit margin = retail_price - unit_cost (USD)."
+        data_tests:
+          - not_null
+
+  - name: dim_users
+    description: "Certified anonymized customer dimension table (EN/JA: 認証済み匿名化顧客ディメンション)."
+    config:
+      materialized: table
+      cluster_by: ["country", "traffic_source"]
+      contract:
+        enforced: true
+      meta:
+        certified: true
+        tier: "Tier2"
+        owner: "analytics_eng"
+        domain: "ecommerce_core"
+        allowed_roles: ["analyst", "exec"]
+        freshness_sla_hours: 24
+    columns:
+      - name: user_id
+        data_type: int64
+        description: "Unique anonymized user ID."
+        data_tests:
+          - not_null
+          - unique
+      - name: age
+        data_type: int64
+        description: "Customer age."
+      - name: gender
+        data_type: string
+        description: "Customer gender."
+      - name: country
+        data_type: string
+        description: "Customer country."
+      - name: state
+        data_type: string
+        description: "Customer state/region."
+      - name: city
+        data_type: string
+        description: "Customer city."
+      - name: traffic_source
+        data_type: string
+        description: "Acquisition channel."
+      - name: created_at
+        data_type: timestamp
+        description: "User registration timestamp (UTC)."
+      - name: created_date
+        data_type: date
+        description: "User registration date (UTC)."
