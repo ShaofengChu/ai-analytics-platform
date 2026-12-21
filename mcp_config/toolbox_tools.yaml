@@ -1,0 +1,95 @@
+sources:
+  bq-certified-warehouse:
+    kind: bigquery
+    project: ${BQ_PROJECT_ID}
+    location: ${BQ_LOCATION:US}
+    allowedDatasets:
+      - ${BQ_DATASET}_marts
+
+tools:
+  bq_list_certified_tables:
+    kind: bigquery-list-table-ids
+    source: bq-certified-warehouse
+    description: "List table IDs inside the certified BigQuery marts dataset."
+
+  bq_get_certified_table_schema:
+    kind: bigquery-get-table-info
+    source: bq-certified-warehouse
+    description: "Inspect schema, column descriptions, and partitioning of a certified BigQuery table."
+
+  bq_category_kpi_summary:
+    kind: bigquery-sql
+    source: bq-certified-warehouse
+    description: "Aggregate certified GMV, Net Revenue, Gross Margin, Order Count, and Return Rate by product_category for a date range."
+    statement: |
+      SELECT
+        product_category,
+        SUM(order_count) AS order_count,
+        ROUND(SUM(gmv_usd), 2) AS gmv_usd,
+        ROUND(SUM(net_revenue_usd), 2) AS net_revenue_usd,
+        ROUND(SUM(gross_margin_usd), 2) AS gross_margin_usd,
+        ROUND(SAFE_DIVIDE(SUM(returned_item_count), SUM(non_cancelled_item_count)), 6) AS return_rate
+      FROM `${BQ_PROJECT_ID}.${BQ_DATASET}_marts.mart_daily_category_kpis`
+      WHERE metric_date BETWEEN DATE(@start_date) AND DATE(@end_date)
+      GROUP BY product_category
+      ORDER BY net_revenue_usd DESC
+      LIMIT 50
+    parameters:
+      - name: start_date
+        type: string
+        description: "Inclusive start date in YYYY-MM-DD format."
+      - name: end_date
+        type: string
+        description: "Inclusive end date in YYYY-MM-DD format."
+
+  bq_monthly_kpi_trend:
+    kind: bigquery-sql
+    source: bq-certified-warehouse
+    description: "Return monthly certified GMV, Net Revenue, and Return Rate for a given calendar year."
+    statement: |
+      SELECT
+        FORMAT_DATE('%Y-%m', metric_date) AS year_month,
+        SUM(order_count) AS order_count,
+        ROUND(SUM(gmv_usd), 2) AS gmv_usd,
+        ROUND(SUM(net_revenue_usd), 2) AS net_revenue_usd,
+        ROUND(SAFE_DIVIDE(SUM(returned_item_count), SUM(non_cancelled_item_count)), 6) AS return_rate
+      FROM `${BQ_PROJECT_ID}.${BQ_DATASET}_marts.mart_daily_category_kpis`
+      WHERE EXTRACT(YEAR FROM metric_date) = @year
+      GROUP BY year_month
+      ORDER BY year_month
+    parameters:
+      - name: year
+        type: integer
+        description: "Four-digit calendar year (e.g., 2024 or 2025)."
+
+  bq_country_kpi_breakdown:
+    kind: bigquery-sql
+    source: bq-certified-warehouse
+    description: "Aggregate certified GMV, Net Revenue, and Return Rate by customer country for a date range."
+    statement: |
+      SELECT
+        user_country,
+        SUM(order_count) AS order_count,
+        ROUND(SUM(gmv_usd), 2) AS gmv_usd,
+        ROUND(SUM(net_revenue_usd), 2) AS net_revenue_usd,
+        ROUND(SAFE_DIVIDE(SUM(returned_item_count), SUM(non_cancelled_item_count)), 6) AS return_rate
+      FROM `${BQ_PROJECT_ID}.${BQ_DATASET}_marts.mart_daily_category_kpis`
+      WHERE metric_date BETWEEN DATE(@start_date) AND DATE(@end_date)
+      GROUP BY user_country
+      ORDER BY net_revenue_usd DESC
+      LIMIT 20
+    parameters:
+      - name: start_date
+        type: string
+        description: "Inclusive start date in YYYY-MM-DD format."
+      - name: end_date
+        type: string
+        description: "Inclusive end date in YYYY-MM-DD format."
+
+toolsets:
+  certified_analytics:
+    - bq_list_certified_tables
+    - bq_get_certified_table_schema
+    - bq_category_kpi_summary
+    - bq_monthly_kpi_trend
+    - bq_country_kpi_breakdown

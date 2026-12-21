@@ -1,0 +1,275 @@
+version: 2
+
+semantic_models:
+  - name: sem_order_items
+    description: "Certified order-item semantic model (EN/JA: 認証済み受注明細セマンティックモデル)."
+    model: ref('mart_order_items')
+    defaults:
+      agg_time_dimension: created_date
+    entities:
+      - name: order_item
+        type: primary
+        expr: order_item_id
+      - name: customer_order
+        type: foreign
+        expr: order_id
+      - name: product
+        type: foreign
+        expr: product_id
+      - name: user
+        type: foreign
+        expr: user_id
+    dimensions:
+      - name: created_date
+        type: time
+        description: "Order item creation date (UTC)."
+        type_params:
+          time_granularity: day
+      - name: product_category
+        type: categorical
+        description: "Product category (商品カテゴリ)."
+      - name: product_department
+        type: categorical
+        description: "Department: Men or Women (部門)."
+      - name: product_brand
+        type: categorical
+        description: "Product brand (ブランド)."
+      - name: distribution_center_name
+        type: categorical
+        description: "Fulfillment distribution center name (物流拠点名)."
+      - name: user_country
+        type: categorical
+        description: "Customer country (顧客国)."
+      - name: user_traffic_source
+        type: categorical
+        description: "Marketing acquisition channel (流入チャネル)."
+      - name: user_gender
+        type: categorical
+        description: "Customer gender (性別)."
+      - name: order_status
+        type: categorical
+        description: "Order line status (注文ステータス)."
+      - name: data_source
+        type: categorical
+        description: "Originating pipeline: batch or stream (データソース)."
+    measures:
+      - name: total_gmv
+        agg: sum
+        expr: gross_revenue
+        description: "Sum of gross revenue (GMV) excluding cancelled items (USD)."
+      - name: total_net_revenue
+        agg: sum
+        expr: net_revenue
+        description: "Sum of net revenue excluding cancelled and returned items (USD)."
+      - name: total_gross_margin
+        agg: sum
+        expr: gross_margin
+        description: "Sum of gross margin (net_revenue - cogs) (USD)."
+      - name: total_return_amount
+        agg: sum
+        expr: return_amount
+        description: "Sum of returned item value (USD)."
+      - name: distinct_order_count
+        agg: count_distinct
+        expr: order_id
+        description: "Count of distinct orders."
+      - name: returned_item_count
+        agg: sum
+        expr: "case when is_returned then 1 else 0 end"
+        description: "Count of returned order items."
+      - name: non_cancelled_item_count
+        agg: sum
+        expr: "case when not is_cancelled then 1 else 0 end"
+        description: "Count of non-cancelled order items."
+      - name: cancelled_item_count
+        agg: sum
+        expr: "case when is_cancelled then 1 else 0 end"
+        description: "Count of cancelled order items."
+      - name: total_item_count
+        agg: sum
+        expr: "1"
+        description: "Total count of order line items."
+
+  - name: sem_products
+    description: "Certified product catalog semantic model (EN/JA: 認証済み商品ディメンションセマンティックモデル)."
+    model: ref('dim_products')
+    entities:
+      - name: product
+        type: primary
+        expr: product_id
+    dimensions:
+      - name: catalog_sku
+        type: categorical
+        expr: product_sku
+        description: "Stock Keeping Unit code (SKU)."
+      - name: catalog_name
+        type: categorical
+        expr: product_name
+        description: "Product display name (商品名)."
+
+  - name: sem_users
+    description: "Certified anonymized user semantic model (EN/JA: 認証済み匿名化顧客セマンティックモデル)."
+    model: ref('dim_users')
+    defaults:
+      agg_time_dimension: user_registered_date
+    entities:
+      - name: user
+        type: primary
+        expr: user_id
+    dimensions:
+      - name: user_state
+        type: categorical
+        expr: state
+        description: "Customer state/region."
+      - name: user_city
+        type: categorical
+        expr: city
+        description: "Customer city."
+      - name: user_registered_date
+        type: time
+        expr: created_date
+        description: "Customer registration date (UTC)."
+        type_params:
+          time_granularity: day
+
+metrics:
+  # ============================================================================
+  # 8 Core Certified Business Metrics (exposed to Agent & Eval)
+  # ============================================================================
+  - name: gmv
+    label: "GMV (Gross Merchandise Value)"
+    description: "Total gross revenue excluding cancelled items in USD (キャンセル除外総取引額)."
+    type: simple
+    type_params:
+      measure: total_gmv
+    config:
+      meta:
+        certified: true
+        metric_tier: "core"
+
+  - name: net_revenue
+    label: "Net Revenue"
+    description: "Total net revenue excluding cancelled and returned items in USD (キャンセル・返品除外後の純売上)."
+    type: simple
+    type_params:
+      measure: total_net_revenue
+    config:
+      meta:
+        certified: true
+        metric_tier: "core"
+
+  - name: gross_margin
+    label: "Gross Margin"
+    description: "Total gross margin (net_revenue - cogs) in USD (粗利額)."
+    type: simple
+    type_params:
+      measure: total_gross_margin
+    config:
+      meta:
+        certified: true
+        metric_tier: "core"
+
+  - name: return_amount
+    label: "Return Amount"
+    description: "Total monetary value of returned items in USD (返品金額)."
+    type: simple
+    type_params:
+      measure: total_return_amount
+    config:
+      meta:
+        certified: true
+        metric_tier: "core"
+
+  - name: order_count
+    label: "Order Count"
+    description: "Number of distinct orders (注文件数)."
+    type: simple
+    type_params:
+      measure: distinct_order_count
+    config:
+      meta:
+        certified: true
+        metric_tier: "core"
+
+  - name: return_rate
+    label: "Return Rate"
+    description: "Ratio of returned items to non-cancelled items (返品率 = 返品明細数 / 非キャンセル明細数)."
+    type: ratio
+    type_params:
+      numerator: returned_items_metric
+      denominator: non_cancelled_items_metric
+    config:
+      meta:
+        certified: true
+        metric_tier: "core"
+
+  - name: cancellation_rate
+    label: "Cancellation Rate"
+    description: "Ratio of cancelled items to total items (キャンセル率 = キャンセル明細数 / 全明細数)."
+    type: ratio
+    type_params:
+      numerator: cancelled_items_metric
+      denominator: total_items_metric
+    config:
+      meta:
+        certified: true
+        metric_tier: "core"
+
+  - name: average_order_value
+    label: "Average Order Value (AOV)"
+    description: "GMV divided by distinct order count in USD (平均注文単価)."
+    type: ratio
+    type_params:
+      numerator: gmv
+      denominator: order_count
+    config:
+      meta:
+        certified: true
+        metric_tier: "core"
+
+  # ============================================================================
+  # 4 Component Simple Metrics (building blocks for ratio metrics)
+  # ============================================================================
+  - name: returned_items_metric
+    label: "Returned Items Count (Component)"
+    description: "Count of returned line items used as numerator for return_rate."
+    type: simple
+    type_params:
+      measure: returned_item_count
+    config:
+      meta:
+        certified: true
+        metric_tier: "component"
+
+  - name: non_cancelled_items_metric
+    label: "Non-Cancelled Items Count (Component)"
+    description: "Count of non-cancelled line items used as denominator for return_rate."
+    type: simple
+    type_params:
+      measure: non_cancelled_item_count
+    config:
+      meta:
+        certified: true
+        metric_tier: "component"
+
+  - name: cancelled_items_metric
+    label: "Cancelled Items Count (Component)"
+    description: "Count of cancelled line items used as numerator for cancellation_rate."
+    type: simple
+    type_params:
+      measure: cancelled_item_count
+    config:
+      meta:
+        certified: true
+        metric_tier: "component"
+
+  - name: total_items_metric
+    label: "Total Items Count (Component)"
+    description: "Count of all order line items used as denominator for cancellation_rate."
+    type: simple
+    type_params:
+      measure: total_item_count
+    config:
+      meta:
+        certified: true
+        metric_tier: "component"

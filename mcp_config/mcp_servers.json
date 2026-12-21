@@ -1,0 +1,31 @@
+{
+  "mcpServers": {
+    "mcp-toolbox": {
+      "transport": "streamable-http",
+      "url": "http://localhost:5000/mcp",
+      "description": "Google MCP Toolbox for Databases (BigQuery read-only certified templates)"
+    },
+    "dbt-mcp": {
+      "transport": "stdio",
+      "command": "uvx",
+      "args": ["dbt-mcp"],
+      "env": {
+        "DBT_PROJECT_DIR": "${WORKSPACE_ROOT}/dbt",
+        "DBT_PROFILES_DIR": "${WORKSPACE_ROOT}/dbt",
+        "DBT_PATH": "${DBT_EXECUTABLE}",
+        "DISABLE_DBT_CLI": "false",
+        "DISABLE_SEMANTIC_LAYER": "true",
+        "DISABLE_DISCOVERY": "true",
+        "DISABLE_ADMIN_API": "true",
+        "DISABLE_SQL": "true"
+      },
+      "description": "Official dbt Labs dbt-mcp server in local CLI mode"
+    },
+    "context-mcp": {
+      "transport": "stdio",
+      "command": "uv",
+      "args": ["run", "--env-file", ".env", "python", "-m", "agent.mcp.context_server"],
+      "description": "Platform FastMCP server (certified assets, MetricFlow, safe SQL, realtime metrics)"
+    }
+  }
+}

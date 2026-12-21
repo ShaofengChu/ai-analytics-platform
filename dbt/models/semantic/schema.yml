@@ -1,0 +1,14 @@
+version: 2
+
+models:
+  - name: metricflow_time_spine
+    description: "Daily time spine table for MetricFlow temporal joins and aggregations (EN/JA: MetricFlow用日次タイムスパイン)."
+    time_spine:
+      standard_granularity_column: date_day
+    columns:
+      - name: date_day
+        description: "Calendar date at day granularity (UTC)."
+        granularity: day
+        data_tests:
+          - not_null
+          - unique

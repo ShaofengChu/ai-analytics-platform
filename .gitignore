@@ -22,6 +22,7 @@ data/
 *.duckdb
 *.duckdb.wal
 *.parquet
+eval/last_eval_summary.json
 
 # OS
 .DS_Store

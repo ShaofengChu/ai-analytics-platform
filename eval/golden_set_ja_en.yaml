@@ -1,0 +1,474 @@
+# AI-Ready Data Platform (EDD v2.1) - M2 Bilingual Golden Evaluation Set
+# 30 questions total: 15 Japanese (ja) + 15 English (en)
+# - 22 batch semantic metric questions (MetricFlow vs Power BI mart baseline, tolerance < 0.01%)
+# - 8 real-time Flink window metric & anomaly alert questions (PostgreSQL rt_window_metrics / rt_anomaly_alerts)
+
+# ==============================================================================
+# Batch Semantic Metric Questions - Japanese (11 questions)
+# ==============================================================================
+- id: Q001_JA_BATCH
+  stage: M2
+  lang: ja
+  intent: metric
+  role: analyst
+  question: "2024年第4四半期のカテゴリ別純売上（net_revenue）と返品率（return_rate）を教えてください。"
+  expected_tools: ["run_metric"]
+  expected_metrics: ["net_revenue", "return_rate"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["net_revenue", "return_rate"]
+    group_by: ["order_item__product_category"]
+    start_date: "2024-10-01"
+    end_date: "2024-12-31"
+
+- id: Q002_JA_BATCH
+  stage: M2
+  lang: ja
+  intent: metric
+  role: analyst
+  question: "2024年通年の部門別（Men / Women）GMV（gmv）と粗利（gross_margin）を教えてください。"
+  expected_tools: ["run_metric"]
+  expected_metrics: ["gmv", "gross_margin"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["gmv", "gross_margin"]
+    group_by: ["order_item__product_department"]
+    start_date: "2024-01-01"
+    end_date: "2024-12-31"
+
+- id: Q003_JA_BATCH
+  stage: M2
+  lang: ja
+  intent: metric
+  role: exec
+  question: "2024年における顧客国別の注文件数（order_count）と純売上（net_revenue）の上位5カ国を教えてください。"
+  expected_tools: ["run_metric"]
+  expected_metrics: ["order_count", "net_revenue"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["order_count", "net_revenue"]
+    group_by: ["order_item__user_country"]
+    start_date: "2024-01-01"
+    end_date: "2024-12-31"
+    order_by: ["-net_revenue"]
+    limit: 5
+
+- id: Q004_JA_BATCH
+  stage: M2
+  lang: ja
+  intent: metric
+  role: analyst
+  question: "2025年第1四半期の月別GMV（gmv）とキャンセル率（cancellation_rate）の推移を教えてください。"
+  expected_tools: ["run_metric"]
+  expected_metrics: ["gmv", "cancellation_rate"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["gmv", "cancellation_rate"]
+    group_by: ["metric_time__month"]
+    start_date: "2025-01-01"
+    end_date: "2025-03-31"
+
+- id: Q005_JA_BATCH
+  stage: M2
+  lang: ja
+  intent: metric
+  role: ops
+  question: "2024年の物流拠点（distribution_center_name）別の返品金額（return_amount）と返品率（return_rate）を教えてください。"
+  expected_tools: ["run_metric"]
+  expected_metrics: ["return_amount", "return_rate"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["return_amount", "return_rate"]
+    group_by: ["order_item__distribution_center_name"]
+    start_date: "2024-01-01"
+    end_date: "2024-12-31"
+
+- id: Q006_JA_BATCH
+  stage: M2
+  lang: ja
+  intent: metric
+  role: analyst
+  question: "2024年の流入チャネル（user_traffic_source）別の平均注文単価（average_order_value）と注文件数（order_count）を教えてください。"
+  expected_tools: ["run_metric"]
+  expected_metrics: ["average_order_value", "order_count"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["average_order_value", "order_count"]
+    group_by: ["order_item__user_traffic_source"]
+    start_date: "2024-01-01"
+    end_date: "2024-12-31"
+
+- id: Q007_JA_BATCH
+  stage: M2
+  lang: ja
+  intent: metric
+  role: analyst
+  question: "日本（Japan）における2024年の純売上（net_revenue）と返品率（return_rate）を教えてください。"
+  expected_tools: ["run_metric"]
+  expected_metrics: ["net_revenue", "return_rate"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["net_revenue", "return_rate"]
+    group_by: []
+    start_date: "2024-01-01"
+    end_date: "2024-12-31"
+    filters:
+      user_country: "Japan"
+
+- id: Q008_JA_BATCH
+  stage: M2
+  lang: ja
+  intent: metric
+  role: exec
+  question: "2024年のJeansカテゴリの四半期別GMV（gmv）と粗利（gross_margin）を教えてください。"
+  expected_tools: ["run_metric"]
+  expected_metrics: ["gmv", "gross_margin"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["gmv", "gross_margin"]
+    group_by: ["metric_time__quarter"]
+    start_date: "2024-01-01"
+    end_date: "2024-12-31"
+    filters:
+      product_category: "Jeans"
+
+- id: Q009_JA_BATCH
+  stage: M2
+  lang: ja
+  intent: metric
+  role: analyst
+  question: "Women部門の2025年上半期（2025-01-01〜2025-06-30）の返品金額（return_amount）とキャンセル率（cancellation_rate）を教えてください。"
+  expected_tools: ["run_metric"]
+  expected_metrics: ["return_amount", "cancellation_rate"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["return_amount", "cancellation_rate"]
+    group_by: []
+    start_date: "2025-01-01"
+    end_date: "2025-06-30"
+    filters:
+      product_department: "Women"
+
+- id: Q010_JA_BATCH
+  stage: M2
+  lang: ja
+  intent: metric
+  role: analyst
+  question: "2023年から2025年までの年別純売上（net_revenue）、GMV（gmv）、返品率（return_rate）を教えてください。"
+  expected_tools: ["run_metric"]
+  expected_metrics: ["net_revenue", "gmv", "return_rate"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["net_revenue", "gmv", "return_rate"]
+    group_by: ["metric_time__year"]
+    start_date: "2023-01-01"
+    end_date: "2025-12-31"
+
+- id: Q011_JA_BATCH
+  stage: M2
+  lang: ja
+  intent: metric
+  role: analyst
+  question: "2024年第3四半期のOuterwear & Coatsカテゴリにおける平均注文単価（average_order_value）と注文件数（order_count）を教えてください。"
+  expected_tools: ["run_metric"]
+  expected_metrics: ["average_order_value", "order_count"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["average_order_value", "order_count"]
+    group_by: []
+    start_date: "2024-07-01"
+    end_date: "2024-09-30"
+    filters:
+      product_category: "Outerwear & Coats"
+
+# ==============================================================================
+# Batch Semantic Metric Questions - English (11 questions)
+# ==============================================================================
+- id: Q012_EN_BATCH
+  stage: M2
+  lang: en
+  intent: metric
+  role: analyst
+  question: "What were total GMV (gmv) and net revenue (net_revenue) by product department in 2024?"
+  expected_tools: ["run_metric"]
+  expected_metrics: ["gmv", "net_revenue"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["gmv", "net_revenue"]
+    group_by: ["order_item__product_department"]
+    start_date: "2024-01-01"
+    end_date: "2024-12-31"
+
+- id: Q013_EN_BATCH
+  stage: M2
+  lang: en
+  intent: metric
+  role: exec
+  question: "Show Q4 2024 net revenue (net_revenue) and gross margin (gross_margin) for the top 5 product categories."
+  expected_tools: ["run_metric"]
+  expected_metrics: ["net_revenue", "gross_margin"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["net_revenue", "gross_margin"]
+    group_by: ["order_item__product_category"]
+    start_date: "2024-10-01"
+    end_date: "2024-12-31"
+    order_by: ["-net_revenue"]
+    limit: 5
+
+- id: Q014_EN_BATCH
+  stage: M2
+  lang: en
+  intent: metric
+  role: analyst
+  question: "What was the monthly return rate (return_rate) and cancellation rate (cancellation_rate) in Q4 2024?"
+  expected_tools: ["run_metric"]
+  expected_metrics: ["return_rate", "cancellation_rate"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["return_rate", "cancellation_rate"]
+    group_by: ["metric_time__month"]
+    start_date: "2024-10-01"
+    end_date: "2024-12-31"
+
+- id: Q015_EN_BATCH
+  stage: M2
+  lang: en
+  intent: metric
+  role: analyst
+  question: "Give me 2024 order count (order_count) and average order value (average_order_value) broken down by user country."
+  expected_tools: ["run_metric"]
+  expected_metrics: ["order_count", "average_order_value"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["order_count", "average_order_value"]
+    group_by: ["order_item__user_country"]
+    start_date: "2024-01-01"
+    end_date: "2024-12-31"
+
+- id: Q016_EN_BATCH
+  stage: M2
+  lang: en
+  intent: metric
+  role: ops
+  question: "What was the return amount (return_amount) and return rate (return_rate) in the United States during 2024?"
+  expected_tools: ["run_metric"]
+  expected_metrics: ["return_amount", "return_rate"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["return_amount", "return_rate"]
+    group_by: []
+    start_date: "2024-01-01"
+    end_date: "2024-12-31"
+    filters:
+      user_country: "United States"
+
+- id: Q017_EN_BATCH
+  stage: M2
+  lang: en
+  intent: metric
+  role: analyst
+  question: "Compare 2025 Q1 gross margin (gross_margin) and order count (order_count) across marketing traffic sources."
+  expected_tools: ["run_metric"]
+  expected_metrics: ["gross_margin", "order_count"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["gross_margin", "order_count"]
+    group_by: ["order_item__user_traffic_source"]
+    start_date: "2025-01-01"
+    end_date: "2025-03-31"
+
+- id: Q018_EN_BATCH
+  stage: M2
+  lang: en
+  intent: metric
+  role: ops
+  question: "For the Men department in 2024, show GMV (gmv) and cancellation rate (cancellation_rate) by quarter."
+  expected_tools: ["run_metric"]
+  expected_metrics: ["gmv", "cancellation_rate"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["gmv", "cancellation_rate"]
+    group_by: ["metric_time__quarter"]
+    start_date: "2024-01-01"
+    end_date: "2024-12-31"
+    filters:
+      product_department: "Men"
+
+- id: Q019_EN_BATCH
+  stage: M2
+  lang: en
+  intent: metric
+  role: analyst
+  question: "What were total net revenue (net_revenue) and return amount (return_amount) for Sweaters in 2024?"
+  expected_tools: ["run_metric"]
+  expected_metrics: ["net_revenue", "return_amount"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["net_revenue", "return_amount"]
+    group_by: []
+    start_date: "2024-01-01"
+    end_date: "2024-12-31"
+    filters:
+      product_category: "Sweaters"
+
+- id: Q020_EN_BATCH
+  stage: M2
+  lang: en
+  intent: metric
+  role: exec
+  question: "Report yearly GMV (gmv), net revenue (net_revenue), and gross margin (gross_margin) from 2023 through 2025."
+  expected_tools: ["run_metric"]
+  expected_metrics: ["gmv", "net_revenue", "gross_margin"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["gmv", "net_revenue", "gross_margin"]
+    group_by: ["metric_time__year"]
+    start_date: "2023-01-01"
+    end_date: "2025-12-31"
+
+- id: Q021_EN_BATCH
+  stage: M2
+  lang: en
+  intent: metric
+  role: ops
+  question: "Which fulfillment distribution centers had the highest return rate (return_rate) and order count (order_count) in 2025 Q1?"
+  expected_tools: ["run_metric"]
+  expected_metrics: ["return_rate", "order_count"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["return_rate", "order_count"]
+    group_by: ["order_item__distribution_center_name"]
+    start_date: "2025-01-01"
+    end_date: "2025-03-31"
+    order_by: ["-return_rate"]
+    limit: 5
+
+- id: Q022_EN_BATCH
+  stage: M2
+  lang: en
+  intent: metric
+  role: analyst
+  question: "For orders acquired via Search in 2024, what was the total GMV (gmv) and average order value (average_order_value)?"
+  expected_tools: ["run_metric"]
+  expected_metrics: ["gmv", "average_order_value"]
+  tolerance_pct: 0.01
+  reference_spec:
+    metrics: ["gmv", "average_order_value"]
+    group_by: []
+    start_date: "2024-01-01"
+    end_date: "2024-12-31"
+    filters:
+      user_traffic_source: "Search"
+
+# ==============================================================================
+# Real-Time Flink Window & Anomaly Alert Questions (4 JA + 4 EN)
+# ==============================================================================
+- id: Q023_JA_REALTIME
+  stage: M2
+  lang: ja
+  intent: realtime_metric
+  role: ops
+  question: "直近15分間のリアルタイム窓口指標で、Womenカテゴリの返品率と注文数を教えてください。"
+  expected_tools: ["query_realtime_metrics"]
+  expected_category: "Women"
+  require_alert: true
+  realtime_spec:
+    category: "Women"
+    lookback_minutes: 15
+    include_alerts: true
+
+- id: Q024_JA_REALTIME
+  stage: M2
+  lang: ja
+  intent: realtime_metric
+  role: ops
+  question: "現在OPENステータスのCRITICALリアルタイム異常アラートを確認してください。"
+  expected_tools: ["query_realtime_metrics"]
+  require_alert: true
+  realtime_spec:
+    category: null
+    lookback_minutes: 15
+    include_alerts: true
+    severity: "CRITICAL"
+    status: "OPEN"
+
+- id: Q025_JA_REALTIME
+  stage: M2
+  lang: ja
+  intent: realtime_metric
+  role: analyst
+  question: "直近60分間のリアルタイム集計におけるSwimカテゴリのGMVと返品率を教えてください。"
+  expected_tools: ["query_realtime_metrics"]
+  expected_category: "Swim"
+  realtime_spec:
+    category: "Swim"
+    lookback_minutes: 60
+    include_alerts: false
+
+- id: Q026_JA_REALTIME
+  stage: M2
+  lang: ja
+  intent: realtime_metric
+  role: ops
+  question: "直近30分間の全カテゴリ別リアルタイム窓口指標と異常アラートの一覧を教えてください。"
+  expected_tools: ["query_realtime_metrics"]
+  realtime_spec:
+    category: null
+    lookback_minutes: 30
+    include_alerts: true
+
+- id: Q027_EN_REALTIME
+  stage: M2
+  lang: en
+  intent: realtime_metric
+  role: ops
+  question: "Check the latest 15-minute real-time window metrics and open anomaly alerts for the Women category."
+  expected_tools: ["query_realtime_metrics"]
+  expected_category: "Women"
+  require_alert: true
+  realtime_spec:
+    category: "Women"
+    lookback_minutes: 15
+    include_alerts: true
+
+- id: Q028_EN_REALTIME
+  stage: M2
+  lang: en
+  intent: realtime_metric
+  role: ops
+  question: "Are there any OPEN CRITICAL real-time return rate alerts right now? Show the details."
+  expected_tools: ["query_realtime_metrics"]
+  require_alert: true
+  realtime_spec:
+    category: null
+    lookback_minutes: 15
+    include_alerts: true
+    severity: "CRITICAL"
+    status: "OPEN"
+
+- id: Q029_EN_REALTIME
+  stage: M2
+  lang: en
+  intent: realtime_metric
+  role: analyst
+  question: "Show the latest 60-minute real-time window GMV and order count for Jeans."
+  expected_tools: ["query_realtime_metrics"]
+  expected_category: "Jeans"
+  realtime_spec:
+    category: "Jeans"
+    lookback_minutes: 60
+    include_alerts: false
+
+- id: Q030_EN_REALTIME
+  stage: M2
+  lang: en
+  intent: realtime_metric
+  role: ops
+  question: "List the latest 30-minute real-time window metrics for Accessories along with any active alerts."
+  expected_tools: ["query_realtime_metrics"]
+  expected_category: "Accessories"
+  realtime_spec:
+    category: "Accessories"
+    lookback_minutes: 30
+    include_alerts: true

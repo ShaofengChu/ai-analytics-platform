@@ -4,7 +4,7 @@ config-version: 2
 
 profile: "ai_analytics_platform"
 
-model-paths: ["models"]
+model-paths: ["models", "semantic_models"]
 test-paths: ["tests"]
 snapshot-paths: ["snapshots"]
 macro-paths: ["macros"]
@@ -23,3 +23,6 @@ models:
       +schema: marts
       +contract:
         enforced: true
+    semantic:
+      +materialized: table
+      +schema: semantic
