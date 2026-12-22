@@ -17,6 +17,7 @@ from fastmcp import FastMCP
 from agent.cache import PostgresExecutionCache
 from agent.guards import CertifiedCatalog, SafeBigQueryExecutor
 from agent.realtime import RealtimeMetricsService
+from agent.sandbox import SPILL_ROW_THRESHOLD, DuckDBSandbox
 from agent.semantic import MetricFlowService
 from context_engine.retrieval.qdrant_hybrid import QdrantHybridRetriever
 
@@ -30,6 +31,7 @@ _executor: Optional[SafeBigQueryExecutor] = None
 _mf_service: Optional[MetricFlowService] = None
 _rt_service: Optional[RealtimeMetricsService] = None
 _retriever: Optional[QdrantHybridRetriever] = None
+_sandbox: Optional[DuckDBSandbox] = None
 
 
 def _get_cache() -> PostgresExecutionCache:
@@ -78,6 +80,13 @@ def _get_retriever() -> QdrantHybridRetriever:
     return _retriever
 
 
+def _get_sandbox() -> DuckDBSandbox:
+    global _sandbox
+    if _sandbox is None:
+        _sandbox = DuckDBSandbox()
+    return _sandbox
+
+
 @mcp.tool()
 def list_certified_assets(role: str = "analyst") -> dict[str, Any]:
     """List dbt-certified tables and MetricFlow metrics accessible to the given role."""
@@ -116,10 +125,39 @@ def run_metric(
 
 
 @mcp.tool()
-def run_safe_sql(sql: str, role: str = "analyst") -> dict[str, Any]:
-    """Execute read-only SQL validated by SQLGlot AST, certified allowlist, RBAC, and dry_run < 500MB."""
+def run_safe_sql(
+    sql: str,
+    role: str = "analyst",
+    spill_threshold: int = SPILL_ROW_THRESHOLD,
+) -> dict[str, Any]:
+    """Execute read-only SQL with AST/RBAC/500MB guards; auto-spill > 20 rows into DuckDB sandbox."""
     result = _get_executor().execute_sql(sql=sql, role=role)
-    return result.to_dict()
+    spill = _get_sandbox().spill_if_large(
+        rows=result.rows,
+        columns=result.columns,
+        sql=result.sql,
+        threshold=spill_threshold,
+    )
+    payload = result.to_dict()
+    payload.update(
+        {
+            "rows": spill.preview_rows,
+            "row_count": len(spill.preview_rows),
+            "total_row_count": spill.total_row_count,
+            "spilled": spill.spilled,
+            "table_ref": spill.table_ref,
+            "column_stats": spill.column_stats,
+            "placeholder": spill.placeholder,
+        }
+    )
+    return payload
+
+
+@mcp.tool()
+def run_python_sandbox(table_ref: str, code: str) -> dict[str, Any]:
+    """Run AST-validated Python analysis code against a spilled DuckDB sandbox table."""
+    res = _get_sandbox().run_python_sandbox(table_ref=table_ref, code=code)
+    return res.to_dict()
 
 
 @mcp.tool()

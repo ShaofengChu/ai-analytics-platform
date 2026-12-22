@@ -3,8 +3,8 @@
         dbt-debug dbt-parse dbt-compile dbt-build dbt-build-full dbt-test dbt-snapshot \
         mf-validate mf-list \
         init-topics submit-flink produce-anomaly run-bq-sink \
-        test-m1 test-m1-5 test-m2 test-m3 verify-m1 verify-m1-5 verify-m2 verify-m3 \
-        rag-sync rag-sync-live eval eval-m3 ui
+        test-m1 test-m1-5 test-m2 test-m3 test-m4 verify-m1 verify-m1-5 verify-m2 verify-m3 verify-m4 \
+        rag-sync rag-sync-live eval eval-m3 eval-m4 ui
 
 -include .env
 export
@@ -109,6 +109,9 @@ test-m2:
 test-m3:
 	$(PYTEST) tests/test_m3_rag_pipeline.py
 
+test-m4:
+	$(PYTEST) tests/test_m4_langgraph_sandbox.py
+
 verify-m1: up-core dbt-debug dbt-build dbt-build test-m1
 
 verify-m1-5: up-core up-stream init-topics submit-flink produce-anomaly run-bq-sink dbt-build test-m1-5
@@ -118,6 +121,9 @@ eval:
 
 eval-m3:
 	uv run --env-file .env python eval/run_eval.py --stage M3
+
+eval-m4:
+	uv run --env-file .env python eval/run_eval.py --stage M4
 
 verify-m2: up-core up-obs up-mcp dbt-build mf-validate eval eval test-m2
 
@@ -130,6 +136,8 @@ rag-sync-live:
 
 verify-m3: up-core up-obs rag-sync rag-sync eval-m3 eval-m3 test-m3
 
-# --- Forward-Compatible Stubs (M4+) ---
+verify-m4: up-core up-obs up-stream rag-sync eval-m4 eval-m4 test-m4
+
+# --- Forward-Compatible Stubs (M5+) ---
 ui:
 	@echo "ui will be implemented in M8 (Streamlit JA/EN Dashboard)"

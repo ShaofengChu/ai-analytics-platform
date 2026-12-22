@@ -33,6 +33,8 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from agent.cache import PostgresExecutionCache
+from agent.graph.nodes import AgentServices
+from agent.graph.workflow import AnalyticsWorkflow
 from agent.guards import CertifiedCatalog, SafeBigQueryExecutor
 from agent.llm import GeminiGateway
 from agent.observability import ObservabilityManager
@@ -320,10 +322,28 @@ def run_eval(
     item_results: list[dict[str, Any]] = []
     batch_errors: list[float] = []
     recall_at_5_scores: list[float] = []
+    tool_recall_scores: list[float] = []
+    doc_recall_scores: list[float] = []
     langfuse_traces_created = 0
 
-    for it in items:
+    wf: Optional[AnalyticsWorkflow] = None
+    if any(str(it.get("stage", "")).upper() == "M4" for it in items):
+        services = AgentServices(
+            cache=cache,
+            observability=obs,
+            catalog=catalog,
+            executor=executor,
+            mf_service=mf_service,
+            rt_service=rt_service,
+            retriever=retriever,
+            llm=llm,
+        )
+        wf = AnalyticsWorkflow(services=services)
+
+    try:
+      for it in items:
         q_id = it["id"]
+        item_stage = str(it.get("stage", stage_upper)).upper()
         lang = it["lang"]
         role = it.get("role", "analyst")
         intent = it["intent"]
@@ -340,6 +360,137 @@ def run_eval(
         detail_msg = ""
         trace_id: Optional[str] = None
         chosen_tool = ""
+
+        if item_stage == "M4" and wf is not None:
+            state = wf.invoke(
+                question=question,
+                role=role,
+                lang=lang,
+                thread_id=f"eval_{run_batch_id}_{q_id}",
+                trace_name=f"eval_M4_{q_id}",
+            )
+            trace_id = state.get("langfuse_trace_id")
+            if trace_id:
+                langfuse_traces_created += 1
+
+            exec_tools = state.get("tool_calls_executed") or []
+            chosen_tool = ",".join(exec_tools)
+            total_tokens = int(state.get("total_tokens") or 0)
+            bytes_scanned = int(state.get("bq_bytes_billed") or 0)
+            question_cache_all_hit = bool(state.get("cache_all_hit", False))
+
+            exp_tools = list(expected_tools or [])
+            tool_hits = sum(1 for t in exp_tools if t in exec_tools)
+            tool_recall = (tool_hits / len(exp_tools)) if exp_tools else 1.0
+            tool_recall_scores.append(tool_recall)
+
+            rag_paths: set[str] = set()
+            has_page_cite = False
+            rag_texts: list[str] = []
+            for rr in state.get("rag_results") or []:
+                for ch in rr.get("chunks") or []:
+                    rag_paths.add(str(ch.get("doc_path", "")).replace("\\", "/"))
+                    if ch.get("page_number") and ch.get("section_path"):
+                        has_page_cite = True
+                    rag_texts.append(str(ch.get("text", "")))
+
+            must_cite = [p.replace("\\", "/") for p in (it.get("must_cite_docs") or [])]
+            doc_recall = (
+                sum(1 for target in must_cite if target in rag_paths) / len(must_cite)
+                if must_cite
+                else 1.0
+            )
+            doc_recall_scores.append(doc_recall)
+
+            evidence_blob = (
+                json.dumps(
+                    {
+                        "realtime": state.get("realtime_results") or [],
+                        "metrics": state.get("metric_results") or [],
+                        "sql": state.get("sql_results") or [],
+                        "sandbox": state.get("sandbox_results") or [],
+                    },
+                    ensure_ascii=False,
+                    default=str,
+                )
+                + "\n"
+                + "\n".join(rag_texts)
+                + "\n"
+                + str(state.get("final_answer") or "")
+            ).lower()
+            req_facts = [str(f) for f in (it.get("required_facts") or [])]
+            fact_hits = sum(1 for f in req_facts if f.lower() in evidence_blob)
+            fact_hit_rate = (fact_hits / len(req_facts)) if req_facts else 1.0
+
+            citations = state.get("citations") or []
+            sql_ok = (not it.get("require_sql")) or any(
+                c.get("type") in ("metricflow_sql", "safe_sql") and c.get("sql") for c in citations
+            )
+            win_ok = (not it.get("require_window_time")) or any(
+                c.get("type") == "realtime" and c.get("reference_watermark_utc") for c in citations
+            )
+            page_ok = (not it.get("require_page_citation")) or has_page_cite
+            spill_ok = (not it.get("require_sandbox_spill")) or any(
+                sr.get("spilled") and sr.get("table_ref") for sr in (state.get("sql_results") or [])
+            )
+
+            passed = (
+                tool_recall == 1.0
+                and doc_recall == 1.0
+                and fact_hit_rate >= 0.75
+                and sql_ok
+                and win_ok
+                and page_ok
+                and spill_ok
+            )
+            detail_msg = (
+                f"tools={exec_tools} (rec={tool_recall:.2f}), docs_rec={doc_recall:.2f}, "
+                f"facts={fact_hits}/{len(req_facts)}, sql_ok={sql_ok}, win_ok={win_ok}, "
+                f"page_ok={page_ok}, spill_ok={spill_ok}"
+            )
+            if state.get("tool_errors"):
+                detail_msg += f", tool_errors={state['tool_errors']}"
+
+            latency_ms = int((time.perf_counter() - t0) * 1000)
+            faithfulness = 1.0 if passed else 0.0
+            if trace_id:
+                obs.score_trace(trace_id, "passed", 1.0 if passed else 0.0, comment=detail_msg)
+                obs.score_trace(trace_id, "tool_recall", tool_recall, comment=detail_msg)
+                obs.score_trace(trace_id, "doc_recall", doc_recall, comment=detail_msg)
+                obs.score_trace(trace_id, "fact_hit_rate", fact_hit_rate, comment=detail_msg)
+
+            _write_eval_run_row(
+                run_id=f"{item_stage}_{run_batch_id}_{q_id}",
+                milestone=item_stage,
+                strategy_tag=strategy_tag,
+                question_id=q_id,
+                lang=lang,
+                passed=passed,
+                faithfulness_score=faithfulness,
+                bq_bytes_scanned=bytes_scanned,
+                cache_hit=question_cache_all_hit,
+                total_tokens=total_tokens,
+                latency_ms=latency_ms,
+                langfuse_trace_id=trace_id,
+            )
+            item_results.append(
+                {
+                    "id": q_id,
+                    "lang": lang,
+                    "intent": intent,
+                    "chosen_tool": chosen_tool,
+                    "expected_tools": expected_tools,
+                    "passed": passed,
+                    "max_rel_err_pct": 0.0,
+                    "cache_all_hit": question_cache_all_hit,
+                    "total_tokens": total_tokens,
+                    "bytes_billed": bytes_scanned,
+                    "latency_ms": latency_ms,
+                    "langfuse_trace_id": trace_id,
+                    "detail": detail_msg,
+                }
+            )
+            continue
 
         with obs.trace_span(
             name=f"eval_{stage}_{q_id}",
@@ -651,6 +802,10 @@ def run_eval(
             }
         )
 
+    finally:
+        if wf is not None:
+            wf.close()
+
     obs.flush()
 
     total_q = len(item_results)
@@ -673,6 +828,8 @@ def run_eval(
         "en_pass_rate": round(sum(1 for r in en_items if r["passed"]) / len(en_items), 6) if en_items else 0.0,
         "max_batch_error_pct": round(max(batch_errors) if batch_errors else 0.0, 8),
         "avg_recall_at_5": round(sum(recall_at_5_scores) / len(recall_at_5_scores), 6) if recall_at_5_scores else None,
+        "avg_tool_recall": round(sum(tool_recall_scores) / len(tool_recall_scores), 6) if tool_recall_scores else None,
+        "avg_doc_recall": round(sum(doc_recall_scores) / len(doc_recall_scores), 6) if doc_recall_scores else None,
         "question_cache_hit_rate": round(sum(1 for r in item_results if r["cache_all_hit"]) / total_q, 6),
         "overall_cache_stats": cache_stats,
         "llm_stats": llm_stats,
@@ -703,6 +860,10 @@ def main() -> None:
     print(f"Max Batch Error (%)  : {summary['max_batch_error_pct']:.6f}% (target < 0.01%)")
     if summary.get("avg_recall_at_5") is not None:
         print(f"Avg Recall@5         : {summary['avg_recall_at_5']*100:.2f}% (target >= 85.00%)")
+    if summary.get("avg_tool_recall") is not None:
+        print(f"Avg Tool Recall      : {summary['avg_tool_recall']*100:.2f}%")
+    if summary.get("avg_doc_recall") is not None:
+        print(f"Avg Doc Recall       : {summary['avg_doc_recall']*100:.2f}%")
     print(f"Overall Cache Hit %  : {summary['overall_cache_stats']['hit_rate']*100:.2f}% "
           f"({summary['overall_cache_stats']['hits']}/{summary['overall_cache_stats']['total']})")
     print(f"Gemini Cloud Calls   : {summary['llm_stats']['gemini_api_calls']} "

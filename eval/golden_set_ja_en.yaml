@@ -626,3 +626,180 @@
   expected_tools: ["search_context"]
   must_cite_docs: ["ja/exec_fy2026_margin_strategy_confidential.docx"]
   required_facts: ["7.8%", "450,000,000"]
+
+# ==============================================================================
+# M4 LangGraph Tri-Source Attribution & DuckDB Sandbox Questions (15 items)
+# ==============================================================================
+- id: Q046_JA_DOD_TRI_SOURCE
+  stage: M4
+  lang: ja
+  intent: hybrid_attribution
+  role: ops
+  question: "今（直近15分）レディースカテゴリで返品アラートが出ている原因を、過去推移とサイズ改定PDFを踏まえて説明してください。"
+  expected_tools: ["query_realtime_metrics", "run_metric", "search_context"]
+  must_cite_docs: ["ja/womens_sizing_change_2026.pdf"]
+  required_facts: ["Women", "WM-JP-2048"]
+  require_sql: true
+  require_window_time: true
+  require_page_citation: true
+
+- id: Q047_JA_STREAM_HYBRID
+  stage: M4
+  lang: ja
+  intent: hybrid_attribution
+  role: ops
+  question: "直近15分間で発生しているWomenカテゴリの返品率アラートを確認し、過去の返品率推移およびサイズ改定PDF（WM-JP-2048）の寸法変更と照合して原因仮説を述べてください。"
+  expected_tools: ["query_realtime_metrics", "run_metric", "search_context"]
+  must_cite_docs: ["ja/womens_sizing_change_2026.pdf"]
+  required_facts: ["Women", "WM-JP-2048", "-3.0 cm"]
+  require_sql: true
+  require_window_time: true
+  require_page_citation: true
+
+- id: Q048_EN_TRI_SOURCE_WOMEN
+  stage: M4
+  lang: en
+  intent: hybrid_attribution
+  role: ops
+  question: "Investigate the current OPEN CRITICAL 15-minute return rate alert for Women, compare it with 2024-2025 historical return_rate trends, and check the Women's sizing revision PDF for root causes."
+  expected_tools: ["query_realtime_metrics", "run_metric", "search_context"]
+  must_cite_docs: ["ja/womens_sizing_change_2026.pdf"]
+  required_facts: ["Women", "CRITICAL", "WM-JP-2048"]
+  require_sql: true
+  require_window_time: true
+  require_page_citation: true
+
+- id: Q049_EN_TRI_SOURCE_SOP
+  stage: M4
+  lang: en
+  intent: hybrid_attribution
+  role: ops
+  question: "Check the active CRITICAL real-time return-rate alert, compare it against historical Women return_rate, and cite the required escalation SLA from the Operations Fulfillment SOP."
+  expected_tools: ["query_realtime_metrics", "run_metric", "search_context"]
+  must_cite_docs: ["en/ops_fulfillment_sop_2025.docx"]
+  required_facts: ["CRITICAL", "15-minute"]
+  require_window_time: true
+
+- id: Q050_JA_TRI_SOURCE_SOP
+  stage: M4
+  lang: ja
+  intent: hybrid_attribution
+  role: ops
+  question: "直近15分のCRITICAL返品率アラート値を確認し、過去の部門別返品率と比較した上で、Operations Fulfillment SOPに基づく対応SLAを教えてください。"
+  expected_tools: ["query_realtime_metrics", "run_metric", "search_context"]
+  must_cite_docs: ["en/ops_fulfillment_sop_2025.docx"]
+  required_facts: ["CRITICAL", "15"]
+  require_window_time: true
+
+- id: Q051_EN_TRI_SOURCE_SWIM
+  stage: M4
+  lang: en
+  intent: hybrid_attribution
+  role: analyst
+  question: "Check the latest 60-minute real-time window metrics for Swim, compare with 2024 historical Swim return_rate, and summarize the Swim return policy from the return policy PDF."
+  expected_tools: ["query_realtime_metrics", "run_metric", "search_context"]
+  must_cite_docs: ["ja/return_policy_2025.pdf"]
+  required_facts: ["Swim", "14", "550"]
+  require_window_time: true
+
+- id: Q052_JA_BATCH_DOC_JEANS
+  stage: M4
+  lang: ja
+  intent: hybrid_attribution
+  role: ops
+  question: "2025年第4四半期のJeansカテゴリの返品率実績を算出し、Q4 2025返品率悪化Postmortem資料の原因（対象SKU）と照合してください。"
+  expected_tools: ["run_metric", "search_context"]
+  must_cite_docs: ["ja/ops_q4_2025_return_postmortem.docx"]
+  required_facts: ["Jeans", "JN-2025-881"]
+  require_sql: true
+
+- id: Q053_EN_BATCH_DOC_PRICING
+  stage: M4
+  lang: en
+  intent: hybrid_attribution
+  role: analyst
+  question: "Compute 2024 gross margin and net revenue for Japan, and evaluate whether it meets the target gross margin floor defined in the Global Pricing Handbook 2025 PDF."
+  expected_tools: ["run_metric", "search_context"]
+  must_cite_docs: ["en/global_pricing_handbook_2025.pdf"]
+  required_facts: ["Japan", "42.0%"]
+  require_sql: true
+
+- id: Q054_JA_BATCH_DOC_LOGISTICS
+  stage: M4
+  lang: ja
+  intent: hybrid_attribution
+  role: ops
+  question: "2024年の物流拠点（distribution_center_name）別返品率を算出し、2025年物流SLAマニュアルのTokyo-East遅延ペナルティ基準と併せて報告してください。"
+  expected_tools: ["run_metric", "search_context"]
+  must_cite_docs: ["en/logistics_sla_2025.pdf"]
+  required_facts: ["Tokyo-East", "$18.50"]
+  require_sql: true
+
+- id: Q055_EN_BATCH_DOC_CAC
+  stage: M4
+  lang: en
+  intent: hybrid_attribution
+  role: analyst
+  question: "Query 2025 Q1 order_count and net_revenue by user_traffic_source, and compare with the Search and Organic target CAC in the Q1 2026 Category Review deck."
+  expected_tools: ["run_metric", "search_context"]
+  must_cite_docs: ["en/q1_2026_category_review.pptx"]
+  required_facts: ["Search", "$14.20", "$3.80"]
+  require_sql: true
+
+- id: Q056_JA_BATCH_DOC_PROMO
+  stage: M4
+  lang: ja
+  intent: hybrid_attribution
+  role: analyst
+  question: "2024年のSweatersとSwimカテゴリのGMVを調べ、2026年プロモーション計画の割引率施策（初売り・ゴールデンウィーク）と組み合わせて提案してください。"
+  expected_tools: ["run_metric", "search_context"]
+  must_cite_docs: ["ja/promotion_calendar_2026.pptx"]
+  required_facts: ["20%", "15%"]
+  require_sql: true
+
+- id: Q057_EN_BATCH_REALTIME_WOMEN
+  stage: M4
+  lang: en
+  intent: hybrid_attribution
+  role: ops
+  question: "Compare the latest 15-minute real-time Women return rate against the 2024 full-year Women department return rate."
+  expected_tools: ["query_realtime_metrics", "run_metric"]
+  must_cite_docs: []
+  required_facts: ["Women"]
+  require_sql: true
+  require_window_time: true
+
+- id: Q058_JA_EXEC_MARGIN_REBATE
+  stage: M4
+  lang: ja
+  intent: hybrid_attribution
+  role: exec
+  question: "2024年のOuterwear & Coatsカテゴリの純売上と粗利を確認し、役員限定FY2026粗利改善戦略メモのリベート目標率を踏まえて評価してください。"
+  expected_tools: ["run_metric", "search_context"]
+  must_cite_docs: ["ja/exec_fy2026_margin_strategy_confidential.docx"]
+  required_facts: ["7.8%"]
+  require_sql: true
+
+- id: Q059_EN_SQL_SANDBOX_STATS
+  stage: M4
+  lang: en
+  intent: sql_sandbox
+  role: analyst
+  question: "Run safe SQL to fetch the top 50 daily rows of gmv_usd and return_rate from the certified daily category KPI table for Q4 2024, then use run_python_sandbox to compute the mean and standard deviation of return_rate."
+  expected_tools: ["run_safe_sql", "run_python_sandbox"]
+  must_cite_docs: []
+  required_facts: ["return_rate"]
+  require_sql: true
+  require_sandbox_spill: true
+
+- id: Q060_JA_SQL_SANDBOX_CORR
+  stage: M4
+  lang: ja
+  intent: sql_sandbox
+  role: analyst
+  question: "認定済みの日次カテゴリKPIテーブルから2024年第4四半期のgmv_usdとreturn_rateを50行取得し、Pythonサンドボックスで相関係数と平均値を計算してください。"
+  expected_tools: ["run_safe_sql", "run_python_sandbox"]
+  must_cite_docs: []
+  required_facts: ["return_rate"]
+  require_sql: true
+  require_sandbox_spill: true
