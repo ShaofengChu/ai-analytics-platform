@@ -1,0 +1,101 @@
+en/exec_board_compensation_and_ma_2026.pdf:
+  acl_roles:
+  - exec
+  doc_type: confidential_brief
+  effective_date: '2026-01-15'
+  lang: en
+  title: 'CONFIDENTIAL: Board M&A Briefing & Executive Incentives (2026)'
+en/global_pricing_handbook_2025.pdf:
+  acl_roles:
+  - analyst
+  - exec
+  doc_type: pdf_manual
+  effective_date: '2025-02-01'
+  lang: en
+  title: Global Pricing & Gross Margin Handbook (2025)
+en/kpi_change_history.md:
+  acl_roles:
+  - analyst
+  - ops
+  - exec
+  doc_type: kpi_spec
+  effective_date: '2025-09-01'
+  lang: en
+  title: KPI Governance & Metric Revision History (EN)
+en/logistics_sla_2025.pdf:
+  acl_roles:
+  - ops
+  - analyst
+  - exec
+  doc_type: pdf_manual
+  effective_date: '2025-01-01'
+  lang: en
+  title: Global Fulfillment & Logistics SLA Manual (2025)
+en/ops_fulfillment_sop_2025.docx:
+  acl_roles:
+  - ops
+  - exec
+  doc_type: sop
+  effective_date: '2025-03-01'
+  lang: en
+  title: Operations Fulfillment & Anomaly Escalation SOP (2025)
+en/q1_2026_category_review.pptx:
+  acl_roles:
+  - analyst
+  - exec
+  doc_type: review_deck
+  effective_date: '2026-04-01'
+  lang: en
+  title: Q1 2026 Category & Acquisition Channel Review
+ja/exec_fy2026_margin_strategy_confidential.docx:
+  acl_roles:
+  - exec
+  doc_type: confidential_brief
+  effective_date: '2026-02-01'
+  lang: ja
+  title: 【極秘・役員限定】FY2026 粗利改善・リベート戦略メモ
+ja/kpi_definitions_ja.md:
+  acl_roles:
+  - analyst
+  - ops
+  - exec
+  doc_type: kpi_spec
+  effective_date: '2025-09-01'
+  lang: ja
+  title: 共通KPI定義書（日本語版 / MetricFlow準拠）
+ja/ops_q4_2025_return_postmortem.docx:
+  acl_roles:
+  - ops
+  - analyst
+  - exec
+  doc_type: postmortem
+  effective_date: '2025-12-20'
+  lang: ja
+  title: 2025年第4四半期 返品率上昇インシデント振り返り
+ja/promotion_calendar_2026.pptx:
+  acl_roles:
+  - analyst
+  - ops
+  - exec
+  doc_type: promo_deck
+  effective_date: '2026-01-01'
+  lang: ja
+  title: 2026年 ECプロモーション・セール計画
+ja/return_policy_2025.pdf:
+  acl_roles:
+  - analyst
+  - ops
+  - exec
+  doc_type: policy
+  effective_date: '2025-01-01'
+  lang: ja
+  title: 返品・返金ポリシー規程（2025年版）
+ja/womens_sizing_change_2026.pdf:
+  acl_roles:
+  - ops
+  - analyst
+  - exec
+  doc_type: policy
+  effective_date: '2026-10-01'
+  lang: ja
+  title: レディース商品サイズ表改定通知（2026年秋冬EUスリムフィット）

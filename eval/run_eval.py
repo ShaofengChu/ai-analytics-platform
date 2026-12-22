@@ -38,6 +38,7 @@ from agent.llm import GeminiGateway
 from agent.observability import ObservabilityManager
 from agent.realtime import RealtimeMetricsService
 from agent.semantic import MetricFlowService
+from context_engine.retrieval.qdrant_hybrid import QdrantHybridRetriever
 
 load_dotenv(ROOT_DIR / ".env")
 
@@ -275,7 +276,11 @@ def run_eval(
     golden_set_path: Path = GOLDEN_SET_PATH,
 ) -> dict[str, Any]:
     all_items = yaml.safe_load(golden_set_path.read_text(encoding="utf-8")) or []
-    items = [it for it in all_items if str(it.get("stage", "")).upper() == stage.upper()]
+    stage_upper = stage.upper()
+    if stage_upper == "ALL":
+        items = list(all_items)
+    else:
+        items = [it for it in all_items if str(it.get("stage", "")).upper() == stage_upper]
     if not items:
         raise ValueError(f"No golden set items found for stage '{stage}' in {golden_set_path}.")
 
@@ -286,21 +291,25 @@ def run_eval(
     mf_service = MetricFlowService(catalog=catalog, cache=cache, executor=executor)
     rt_service = RealtimeMetricsService(cache=cache)
     llm = GeminiGateway(cache=cache, observability=obs)
+    retriever = QdrantHybridRetriever(gateway=llm, observability=obs)
 
+    dataset_name = f"golden_set_{stage_upper.lower()}_ja_en" if stage_upper != "M2" else DATASET_NAME
     if sync_dataset and obs.enabled:
         obs.upsert_dataset(
-            name=DATASET_NAME,
-            description="EDD v2.1 M2 30-question JA/EN bilingual golden evaluation set.",
-            metadata={"stage": stage, "question_count": len(items)},
+            name=dataset_name,
+            description=f"EDD v2.1 {stage_upper} JA/EN bilingual golden evaluation set.",
+            metadata={"stage": stage_upper, "question_count": len(items)},
         )
         for it in items:
             obs.upsert_dataset_item(
-                dataset_name=DATASET_NAME,
-                item_id=f"m2-{it['id'].lower()}",
+                dataset_name=dataset_name,
+                item_id=f"{it['stage'].lower()}-{it['id'].lower()}",
                 input={"question": it["question"], "lang": it["lang"], "role": it.get("role", "analyst")},
                 expected_output={
                     "expected_tools": it.get("expected_tools", []),
                     "expected_metrics": it.get("expected_metrics", []),
+                    "must_cite_docs": it.get("must_cite_docs", []),
+                    "required_facts": it.get("required_facts", []),
                     "intent": it.get("intent"),
                 },
                 metadata={"stage": it["stage"], "id": it["id"], "intent": it.get("intent")},
@@ -310,6 +319,7 @@ def run_eval(
     run_batch_id = uuid.uuid4().hex[:8]
     item_results: list[dict[str, Any]] = []
     batch_errors: list[float] = []
+    recall_at_5_scores: list[float] = []
     langfuse_traces_created = 0
 
     for it in items:
@@ -343,6 +353,81 @@ def run_eval(
                 langfuse_traces_created += 1
 
             try:
+                if intent == "doc_search":
+                    chosen_tool = "search_context"
+                    search_res = retriever.search(
+                        query=question,
+                        role=role,
+                        top_k=5,
+                        use_rerank=True,
+                    )
+                    question_cache_all_hit = (
+                        question_cache_all_hit
+                        and bool(search_res.embed_cache_hit)
+                        and (search_res.rerank_cache_hit is not False)
+                    )
+                    retrieved_paths = {c.doc_path.replace("\\", "/") for c in search_res.chunks}
+                    must_cite = [p.replace("\\", "/") for p in (it.get("must_cite_docs") or [])]
+                    if must_cite:
+                        hits = sum(1 for target in must_cite if target in retrieved_paths)
+                        recall_at_5 = hits / len(must_cite)
+                    else:
+                        recall_at_5 = 1.0 if search_res.chunks else 0.0
+                    recall_at_5_scores.append(recall_at_5)
+
+                    tool_payload_for_llm = {
+                        "tool": "search_context",
+                        "strategy": search_res.strategy,
+                        "chunks": [
+                            {
+                                "doc_path": c.doc_path,
+                                "section_path": c.section_path,
+                                "page_number": c.page_number,
+                                "text": c.text,
+                            }
+                            for c in search_res.chunks
+                        ],
+                    }
+                    synth_prompt = (
+                        f"Question ({lang}): {question}\n"
+                        f"Verified retrieved documents:\n{json.dumps(tool_payload_for_llm, ensure_ascii=False)}"
+                    )
+                    synth_resp = llm.generate(
+                        prompt=synth_prompt,
+                        tier="fast",
+                        system_instruction=_SYNTHESIS_SYSTEM_PROMPT,
+                        temperature=0.0,
+                        trace_name=f"rag_synthesize_{q_id}",
+                    )
+                    total_tokens += synth_resp.total_tokens
+                    question_cache_all_hit = question_cache_all_hit and synth_resp.cache_hit
+
+                    corpus_lower = (
+                        "\n".join(c.text for c in search_res.chunks) + "\n" + synth_resp.text
+                    ).lower()
+                    req_facts = [str(f) for f in (it.get("required_facts") or [])]
+                    fact_hits = sum(1 for f in req_facts if f.lower() in corpus_lower)
+                    fact_hit_rate = (fact_hits / len(req_facts)) if req_facts else 1.0
+                    passed = (recall_at_5 == 1.0) and (fact_hit_rate >= 0.8)
+                    detail_msg = (
+                        f"recall@5={recall_at_5:.2f}, fact_hit={fact_hits}/{len(req_facts)}, "
+                        f"retrieved={sorted(retrieved_paths)}"
+                    )
+                    if root_span is not None:
+                        root_span.update(
+                            output={"answer": synth_resp.text, "passed": passed, "detail": detail_msg},
+                            metadata={
+                                "chosen_tool": chosen_tool,
+                                "recall_at_5": recall_at_5,
+                                "fact_hit_rate": fact_hit_rate,
+                                "cache_all_hit": question_cache_all_hit,
+                            },
+                        )
+                    if trace_id:
+                        obs.score_trace(trace_id, "recall_at_5", recall_at_5, comment=detail_msg)
+                        obs.score_trace(trace_id, "fact_hit_rate", fact_hit_rate, comment=detail_msg)
+                    raise _SkipBatchSynth()
+
                 routing_prompt = (
                     f"{semantic_summary}\n\n"
                     f"Real-time tool: query_realtime_metrics(category, lookback_minutes, include_alerts, severity, status)\n\n"
@@ -515,6 +600,8 @@ def run_eval(
                             "max_rel_err_pct": max_rel_err_pct,
                         },
                     )
+            except _SkipBatchSynth:
+                pass
             except Exception as exc:
                 passed = False
                 detail_msg = f"ERROR: {exc}"
@@ -585,6 +672,7 @@ def run_eval(
         "ja_pass_rate": round(sum(1 for r in ja_items if r["passed"]) / len(ja_items), 6) if ja_items else 0.0,
         "en_pass_rate": round(sum(1 for r in en_items if r["passed"]) / len(en_items), 6) if en_items else 0.0,
         "max_batch_error_pct": round(max(batch_errors) if batch_errors else 0.0, 8),
+        "avg_recall_at_5": round(sum(recall_at_5_scores) / len(recall_at_5_scores), 6) if recall_at_5_scores else None,
         "question_cache_hit_rate": round(sum(1 for r in item_results if r["cache_all_hit"]) / total_q, 6),
         "overall_cache_stats": cache_stats,
         "llm_stats": llm_stats,
@@ -607,12 +695,14 @@ def main() -> None:
     summary = run_eval(stage=args.stage, strategy_tag=args.tag, sync_dataset=not args.no_sync_dataset)
 
     print("=" * 72)
-    print(f"M2 Eval Summary (batch={summary['run_batch_id']}, tag={summary['strategy_tag']})")
+    print(f"{summary['stage']} Eval Summary (batch={summary['run_batch_id']}, tag={summary['strategy_tag']})")
     print("=" * 72)
     print(f"Questions Passed     : {summary['passed_questions']}/{summary['total_questions']} ({summary['pass_rate']*100:.2f}%)")
     print(f"  - JA Pass Rate     : {summary['ja_pass_rate']*100:.2f}%")
     print(f"  - EN Pass Rate     : {summary['en_pass_rate']*100:.2f}%")
     print(f"Max Batch Error (%)  : {summary['max_batch_error_pct']:.6f}% (target < 0.01%)")
+    if summary.get("avg_recall_at_5") is not None:
+        print(f"Avg Recall@5         : {summary['avg_recall_at_5']*100:.2f}% (target >= 85.00%)")
     print(f"Overall Cache Hit %  : {summary['overall_cache_stats']['hit_rate']*100:.2f}% "
           f"({summary['overall_cache_stats']['hits']}/{summary['overall_cache_stats']['total']})")
     print(f"Gemini Cloud Calls   : {summary['llm_stats']['gemini_api_calls']} "
@@ -630,6 +720,12 @@ def main() -> None:
 
     if summary["pass_rate"] < 0.85 or summary["max_batch_error_pct"] >= 0.01:
         sys.exit(1)
+    if summary.get("avg_recall_at_5") is not None and summary["avg_recall_at_5"] < 0.85:
+        sys.exit(1)
+
+
+class _SkipBatchSynth(Exception):
+    """Internal control-flow signal for doc_search items already synthesized."""
 
 
 if __name__ == "__main__":

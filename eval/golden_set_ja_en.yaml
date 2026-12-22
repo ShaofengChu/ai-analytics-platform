@@ -472,3 +472,157 @@
     category: "Accessories"
     lookback_minutes: 30
     include_alerts: true
+
+# ==============================================================================
+# M3 Production RAG Pipeline Questions (15 items: PDF tables, DOCX, PPTX, MD,
+# cross-lingual JA<->EN, and exec-authorized confidential docs)
+# ==============================================================================
+- id: Q031_JA_PDF_SIZING
+  stage: M3
+  lang: ja
+  intent: doc_search
+  role: analyst
+  question: "WM-JP-2048シリーズのレディースサイズ改定で、MサイズとLサイズの胸囲・ウエスト差分は何cm縮小されましたか？"
+  expected_tools: ["search_context"]
+  must_cite_docs: ["ja/womens_sizing_change_2026.pdf"]
+  required_facts: ["WM-JP-2048", "-3.0 cm", "-3.5 cm"]
+
+- id: Q032_EN_CROSS_SIZING
+  stage: M3
+  lang: en
+  intent: doc_search
+  role: ops
+  question: "What is the chest/waist reduction for size M and size L in the 2026 Women's EU Slim Fit sizing revision PDF (WM-JP-2048)?"
+  expected_tools: ["search_context"]
+  must_cite_docs: ["ja/womens_sizing_change_2026.pdf"]
+  required_facts: ["WM-JP-2048", "-3.0 cm", "-3.5 cm"]
+
+- id: Q033_JA_PDF_RETURN_SWIM
+  stage: M3
+  lang: ja
+  intent: doc_search
+  role: analyst
+  question: "返品・返金ポリシー規程におけるSwim（水着）の返品受付期限とお客様都合手数料はいくらですか？"
+  expected_tools: ["search_context"]
+  must_cite_docs: ["ja/return_policy_2025.pdf"]
+  required_facts: ["14日以内", "550"]
+
+- id: Q034_EN_CROSS_RETURN_ACC
+  stage: M3
+  lang: en
+  intent: doc_search
+  role: analyst
+  question: "According to the 2025 return policy PDF, what is the return window and restocking fee for Accessories if tags are removed?"
+  expected_tools: ["search_context"]
+  must_cite_docs: ["ja/return_policy_2025.pdf"]
+  required_facts: ["21", "10%"]
+
+- id: Q035_EN_PDF_RAG
+  stage: M3
+  lang: en
+  intent: doc_search
+  role: ops
+  question: "According to the 2025 Logistics SLA PDF table, what is the penalty threshold for Tokyo-East fulfillment delays?"
+  expected_tools: ["search_context"]
+  must_cite_docs: ["en/logistics_sla_2025.pdf"]
+  required_facts: ["Tokyo-East", "48", "3.5%", "$18.50"]
+
+- id: Q036_JA_CROSS_LOGISTICS_SLA
+  stage: M3
+  lang: ja
+  intent: doc_search
+  role: ops
+  question: "2025年物流SLAマニュアルにおけるTokyo-Eastの遅延ペナルティ金額と週間遅延率上限を教えてください。"
+  expected_tools: ["search_context"]
+  must_cite_docs: ["en/logistics_sla_2025.pdf"]
+  required_facts: ["Tokyo-East", "3.5%", "$18.50"]
+
+- id: Q037_EN_PDF_PRICING_JP
+  stage: M3
+  lang: en
+  intent: doc_search
+  role: analyst
+  question: "In the Global Pricing Handbook 2025, what is the target gross margin floor and FX hedging buffer for Japan?"
+  expected_tools: ["search_context"]
+  must_cite_docs: ["en/global_pricing_handbook_2025.pdf"]
+  required_facts: ["Japan", "42.0%", "4.5%"]
+
+- id: Q038_JA_CROSS_PRICING_MARKDOWN
+  stage: M3
+  lang: ja
+  intent: doc_search
+  role: analyst
+  question: "グローバル価格ハンドブック（2025）では、VP承認なしで許可される季節クリアランス値下げ上限は何%ですか？"
+  expected_tools: ["search_context"]
+  must_cite_docs: ["en/global_pricing_handbook_2025.pdf"]
+  required_facts: ["35%"]
+
+- id: Q039_JA_DOCX_POSTMORTEM
+  stage: M3
+  lang: ja
+  intent: doc_search
+  role: ops
+  question: "2025年第4四半期のJeans返品率悪化インシデント（Postmortem）の対象SKUとピーク週間返品率は何%でしたか？"
+  expected_tools: ["search_context"]
+  must_cite_docs: ["ja/ops_q4_2025_return_postmortem.docx"]
+  required_facts: ["JN-2025-881", "19.8%"]
+
+- id: Q040_EN_DOCX_SOP
+  stage: M3
+  lang: en
+  intent: doc_search
+  role: ops
+  question: "Under the Operations Fulfillment SOP, what is the response SLA and trigger condition for a CRITICAL real-time return-rate alert?"
+  expected_tools: ["search_context"]
+  must_cite_docs: ["en/ops_fulfillment_sop_2025.docx"]
+  required_facts: ["CRITICAL", "25%", "15-minute"]
+
+- id: Q041_JA_PPTX_PROMO
+  stage: M3
+  lang: ja
+  intent: doc_search
+  role: analyst
+  question: "2026年プロモーション計画におけるゴールデンウィーク特別企画とブラックフライデーの割引率を教えてください。"
+  expected_tools: ["search_context"]
+  must_cite_docs: ["ja/promotion_calendar_2026.pptx"]
+  required_facts: ["15% OFF", "30% OFF"]
+
+- id: Q042_EN_PPTX_CAC
+  stage: M3
+  lang: en
+  intent: doc_search
+  role: analyst
+  question: "In the Q1 2026 Category & Acquisition Channel Review deck, what are the target CAC values for Search and Organic?"
+  expected_tools: ["search_context"]
+  must_cite_docs: ["en/q1_2026_category_review.pptx"]
+  required_facts: ["Search", "$14.20", "$3.80"]
+
+- id: Q043_JA_MD_KPI_SYNONYM
+  stage: M3
+  lang: ja
+  intent: doc_search
+  role: analyst
+  question: "共通KPI定義書に記載されている返品率（return_rate）の計算式を教えてください。"
+  expected_tools: ["search_context"]
+  must_cite_docs: ["ja/kpi_definitions_ja.md"]
+  required_facts: ["returned_item_count", "non_cancelled_item_count"]
+
+- id: Q044_EN_EXEC_CONFIDENTIAL
+  stage: M3
+  lang: en
+  intent: doc_search
+  role: exec
+  question: "What is the acquisition codename and proposed valuation in the confidential 2026 Board M&A Briefing PDF?"
+  expected_tools: ["search_context"]
+  must_cite_docs: ["en/exec_board_compensation_and_ma_2026.pdf"]
+  required_facts: ["Project Kestrel", "$48.5M"]
+
+- id: Q045_JA_EXEC_CONFIDENTIAL
+  stage: M3
+  lang: ja
+  intent: doc_search
+  role: exec
+  question: "役員限定FY2026粗利改善戦略メモにおけるOuterwear & Coatsのリベート目標率と最低現預金残高ラインを教えてください。"
+  expected_tools: ["search_context"]
+  must_cite_docs: ["ja/exec_fy2026_margin_strategy_confidential.docx"]
+  required_facts: ["7.8%", "450,000,000"]

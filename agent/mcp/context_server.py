@@ -18,6 +18,7 @@ from agent.cache import PostgresExecutionCache
 from agent.guards import CertifiedCatalog, SafeBigQueryExecutor
 from agent.realtime import RealtimeMetricsService
 from agent.semantic import MetricFlowService
+from context_engine.retrieval.qdrant_hybrid import QdrantHybridRetriever
 
 load_dotenv()
 
@@ -28,6 +29,7 @@ _catalog: Optional[CertifiedCatalog] = None
 _executor: Optional[SafeBigQueryExecutor] = None
 _mf_service: Optional[MetricFlowService] = None
 _rt_service: Optional[RealtimeMetricsService] = None
+_retriever: Optional[QdrantHybridRetriever] = None
 
 
 def _get_cache() -> PostgresExecutionCache:
@@ -67,6 +69,13 @@ def _get_rt_service() -> RealtimeMetricsService:
     if _rt_service is None:
         _rt_service = RealtimeMetricsService(cache=_get_cache())
     return _rt_service
+
+
+def _get_retriever() -> QdrantHybridRetriever:
+    global _retriever
+    if _retriever is None:
+        _retriever = QdrantHybridRetriever()
+    return _retriever
 
 
 @mcp.tool()
@@ -128,6 +137,30 @@ def query_realtime_metrics(
         include_alerts=include_alerts,
         severity=severity,
         status=status,
+    )
+    return result.to_dict()
+
+
+@mcp.tool()
+def search_context(
+    query: str,
+    strategy: str = "hybrid",
+    role: str = "analyst",
+    lang_filter: Optional[str] = None,
+    doc_type_filter: Optional[str] = None,
+    top_k: int = 5,
+    use_rerank: bool = True,
+) -> dict[str, Any]:
+    """Search multi-format JA/EN business documents in Qdrant with Dense+Sparse RRF and ACL pre-filter."""
+    if strategy != "hybrid":
+        raise ValueError(f"Unsupported strategy '{strategy}' in M3 (supported: 'hybrid').")
+    result = _get_retriever().search(
+        query=query,
+        role=role,
+        top_k=top_k,
+        lang_filter=lang_filter,
+        doc_type_filter=doc_type_filter,
+        use_rerank=use_rerank,
     )
     return result.to_dict()
 

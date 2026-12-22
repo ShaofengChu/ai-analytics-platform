@@ -3,7 +3,8 @@
         dbt-debug dbt-parse dbt-compile dbt-build dbt-build-full dbt-test dbt-snapshot \
         mf-validate mf-list \
         init-topics submit-flink produce-anomaly run-bq-sink \
-        test-m1 test-m1-5 test-m2 verify-m1 verify-m1-5 verify-m2 rag-sync eval ui
+        test-m1 test-m1-5 test-m2 test-m3 verify-m1 verify-m1-5 verify-m2 verify-m3 \
+        rag-sync rag-sync-live eval eval-m3 ui
 
 -include .env
 export
@@ -105,6 +106,9 @@ test-m1-5:
 test-m2:
 	$(PYTEST) tests/test_m2_semantic_mcp_llm.py
 
+test-m3:
+	$(PYTEST) tests/test_m3_rag_pipeline.py
+
 verify-m1: up-core dbt-debug dbt-build dbt-build test-m1
 
 verify-m1-5: up-core up-stream init-topics submit-flink produce-anomaly run-bq-sink dbt-build test-m1-5
@@ -112,11 +116,20 @@ verify-m1-5: up-core up-stream init-topics submit-flink produce-anomaly run-bq-s
 eval:
 	uv run --env-file .env python eval/run_eval.py --stage M2
 
+eval-m3:
+	uv run --env-file .env python eval/run_eval.py --stage M3
+
 verify-m2: up-core up-obs up-mcp dbt-build mf-validate eval eval test-m2
 
-# --- Forward-Compatible Stubs (M3+) ---
+# --- M3 Production RAG Pipeline (Docling + CocoIndex + Qdrant) ---
 rag-sync:
-	@echo "rag-sync will be implemented in M3 (Docling + CocoIndex + Qdrant)"
+	uv run --env-file .env python -m rag_pipeline
 
+rag-sync-live:
+	uv run --env-file .env python -m rag_pipeline --live
+
+verify-m3: up-core up-obs rag-sync rag-sync eval-m3 eval-m3 test-m3
+
+# --- Forward-Compatible Stubs (M4+) ---
 ui:
 	@echo "ui will be implemented in M8 (Streamlit JA/EN Dashboard)"
