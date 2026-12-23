@@ -149,6 +149,7 @@ class ContextAssembler:
         certified_tables: Optional[list[dict[str, Any]]] = None,
         user_memory: Optional[list[str]] = None,
         verified_queries: Optional[list[str]] = None,
+        lineage_results: Optional[list[dict[str, Any]]] = None,
     ) -> str:
         parts: list[str] = []
         if semantic_summary.strip():
@@ -159,6 +160,17 @@ class ContextAssembler:
                 cols = [c.get("name", "") for c in (t.get("columns") or [])[:12]]
                 lines.append(f"- {t.get('relation_name', t.get('model_name'))}: {', '.join(cols)}")
             parts.append("\n".join(lines))
+        if lineage_results:
+            l_lines = ["Neo4j Ontology & Lineage Summary:"]
+            for lr in lineage_results:
+                if lr.get("resolved_node_id"):
+                    l_lines.append(
+                        f"- {lr['resolved_node_id']} ({lr.get('resolved_label')}) | "
+                        f"up={len(lr.get('upstream_paths') or [])} down={len(lr.get('downstream_paths') or [])} "
+                        f"ont={len(lr.get('ontology_paths') or [])} col={len(lr.get('column_lineage_paths') or [])}"
+                    )
+            if len(l_lines) > 1:
+                parts.append("\n".join(l_lines))
         if verified_queries:
             parts.append("Verified Queries:\n" + "\n".join(f"- {q}" for q in verified_queries))
         if user_memory:
@@ -172,6 +184,7 @@ class ContextAssembler:
         sql_results: Optional[list[dict[str, Any]]] = None,
         sandbox_results: Optional[list[dict[str, Any]]] = None,
         rag_results: Optional[list[dict[str, Any]]] = None,
+        lineage_results: Optional[list[dict[str, Any]]] = None,
         tool_errors: Optional[list[str]] = None,
     ) -> str:
         sections: list[str] = []
@@ -215,6 +228,12 @@ class ContextAssembler:
                     cite = f"[{ch.get('doc_path')} | {ch.get('section_path')} | p.{ch.get('page_number')}]"
                     doc_lines.append(f"({idx}) {cite}\n{ch.get('text', '').strip()}")
             sections.append("\n\n".join(doc_lines))
+
+        if lineage_results:
+            sections.append(
+                "### Neo4j CE Multi-Hop Lineage & Ontology Evidence\n"
+                + json.dumps(_strip_volatile(lineage_results), ensure_ascii=False, sort_keys=True)
+            )
 
         if tool_errors:
             sanitized = [re.sub(r"Job ID:\s*[A-Za-z0-9_-]+", "Job ID: <redacted>", str(e)) for e in tool_errors]
@@ -279,6 +298,7 @@ class ContextAssembler:
         sql_results: Optional[list[dict[str, Any]]] = None,
         sandbox_results: Optional[list[dict[str, Any]]] = None,
         rag_results: Optional[list[dict[str, Any]]] = None,
+        lineage_results: Optional[list[dict[str, Any]]] = None,
         tool_errors: Optional[list[str]] = None,
         conversation_history: Optional[list[dict[str, Any]]] = None,
         compacted_summary: Optional[str] = None,
@@ -297,6 +317,7 @@ class ContextAssembler:
             certified_tables=certified_tables,
             user_memory=user_memory,
             verified_queries=verified_queries,
+            lineage_results=lineage_results,
         )
         z2, t2 = _truncate_to_tokens(z2_raw, limits["semantic_and_memory"])
         if t2:
@@ -308,6 +329,7 @@ class ContextAssembler:
             sql_results=sql_results,
             sandbox_results=sandbox_results,
             rag_results=rag_results,
+            lineage_results=lineage_results,
             tool_errors=tool_errors,
         )
         z3, t3 = _truncate_to_tokens(z3_raw, limits["evidence_and_sandbox"])

@@ -1,0 +1,299 @@
+# AI-Ready Data Platform (EDD v2.1 - M7)
+# Bilingual Business Ontology: Entities, Relationships, Metric Decomposition Trees,
+# Causal Factors, Real-Time Monitoring Links, and JA/EN Synonyms.
+
+version: "1.0"
+
+entities:
+  Customer:
+    name_en: "Customer"
+    name_ja: "顧客"
+    description_en: "Anonymized e-commerce buyer registered on the platform."
+    description_ja: "プラットフォームに登録された匿名化済みのEC顧客。"
+    primary_key: "user_id"
+    backed_by_models: ["dim_users", "stg_users"]
+
+  Order:
+    name_en: "Order"
+    name_ja: "注文"
+    description_en: "Customer purchase order header containing one or more order items."
+    description_ja: "1つ以上の受注明細を含む顧客の注文ヘッダー。"
+    primary_key: "order_id"
+    backed_by_models: ["stg_orders", "mart_order_items"]
+
+  OrderItem:
+    name_en: "Order Item"
+    name_ja: "受注明細"
+    description_en: "Individual product line item unifying historical batch and Kafka-Flink streaming events."
+    description_ja: "履歴バッチとKafka-Flinkリアルタイムストリームを統合した商品明細。"
+    primary_key: "order_item_id"
+    backed_by_models: ["mart_order_items", "stg_order_items"]
+
+  Product:
+    name_en: "Product"
+    name_ja: "商品"
+    description_en: "Catalog SKU item with category, department, brand, cost, and SCD2 history."
+    description_ja: "カテゴリ・部門・ブランド・原価・SCD2履歴を持つ商品マスタ。"
+    primary_key: "product_id"
+    backed_by_models: ["dim_products", "stg_products", "snap_products"]
+
+  DistributionCenter:
+    name_en: "Distribution Center"
+    name_ja: "物流拠点"
+    description_en: "Fulfillment center responsible for picking, packing, and dispatching orders."
+    description_ja: "ピッキング・梱包・出荷を担当する物流拠点。"
+    primary_key: "distribution_center_id"
+    backed_by_models: ["stg_distribution_centers", "dim_products"]
+
+  MarketingChannel:
+    name_en: "Marketing Channel"
+    name_ja: "流入チャネル"
+    description_en: "Customer acquisition traffic source (Search, Organic, Email, Facebook, Display)."
+    description_ja: "顧客獲得の流入経路（Search, Organic, Email, Facebook, Display）。"
+    primary_key: "user_traffic_source"
+    backed_by_models: ["dim_users", "mart_order_items"]
+
+  ReturnEvent:
+    name_en: "Return Event"
+    name_ja: "返品イベント"
+    description_en: "Real-time return request event streamed via Kafka and ingested into BigQuery Storage Write API."
+    description_ja: "Kafka経由で流れ、BigQuery Storage Write APIへ取り込まれるリアルタイム返品イベント。"
+    primary_key: "event_id"
+    backed_by_models: ["stg_stream_returns"]
+
+  AnomalyAlert:
+    name_en: "Real-Time Anomaly Alert"
+    name_ja: "リアルタイム異常アラート"
+    description_en: "Flink 15-minute sliding window alert triggered when return_rate > 25% and order_count >= 20."
+    description_ja: "15分スライド窓口で返品率25%超かつ注文件数20件以上の時にFlinkが発報する異常アラート。"
+    primary_key: "alert_id"
+    backed_by_models: []
+
+entity_relationships:
+  - from: "Customer"
+    rel: "PLACES"
+    to: "Order"
+    description: "A customer places zero or more orders."
+  - from: "Order"
+    rel: "CONTAINS"
+    to: "OrderItem"
+    description: "An order contains one or more order line items."
+  - from: "OrderItem"
+    rel: "REFERENCES"
+    to: "Product"
+    description: "Each order item references a catalog product SKU."
+  - from: "Product"
+    rel: "FULFILLED_BY"
+    to: "DistributionCenter"
+    description: "Each product is fulfilled from a distribution center."
+  - from: "Customer"
+    rel: "ACQUIRED_VIA"
+    to: "MarketingChannel"
+    description: "Customers are acquired through a marketing traffic source."
+  - from: "OrderItem"
+    rel: "TRIGGERS"
+    to: "ReturnEvent"
+    description: "An order item may trigger a real-time return event."
+  - from: "ReturnEvent"
+    rel: "CONTROLS_ALERT"
+    to: "AnomalyAlert"
+    description: "Aggregated return events control real-time anomaly alerts."
+
+metric_decomposition:
+  gross_margin:
+    formula: "net_revenue - cogs"
+    components:
+      - target: "net_revenue"
+        operator: "+"
+        role: "positive_driver"
+      - target: "cogs"
+        operator: "-"
+        role: "cost_deduction"
+    causal_factors: []
+
+  net_revenue:
+    formula: "gmv - return_amount"
+    components:
+      - target: "gmv"
+        operator: "+"
+        role: "positive_driver"
+      - target: "return_amount"
+        operator: "-"
+        role: "return_deduction"
+    causal_factors: ["return_policy_terms", "promo_discount_campaign"]
+
+  gmv:
+    formula: "order_count * average_order_value"
+    components:
+      - target: "order_count"
+        operator: "*"
+        role: "volume_driver"
+      - target: "average_order_value"
+        operator: "*"
+        role: "price_driver"
+    causal_factors: ["promo_discount_campaign", "acquisition_cac"]
+
+  return_rate:
+    formula: "returned_items_metric / non_cancelled_items_metric"
+    components:
+      - target: "returned_items_metric"
+        operator: "/"
+        role: "numerator"
+      - target: "non_cancelled_items_metric"
+        operator: "/"
+        role: "denominator"
+    monitored_by_realtime: ["rt_window_metrics", "rt_anomaly_alerts"]
+    causal_factors:
+      - "sizing_fit_drift"
+      - "product_quality_defect"
+      - "fulfillment_delay"
+      - "return_policy_terms"
+
+  cancellation_rate:
+    formula: "cancelled_items_metric / total_items_metric"
+    components:
+      - target: "cancelled_items_metric"
+        operator: "/"
+        role: "numerator"
+      - target: "total_items_metric"
+        operator: "/"
+        role: "denominator"
+    causal_factors: ["fulfillment_delay"]
+
+  average_order_value:
+    formula: "gmv / order_count"
+    components:
+      - target: "gmv"
+        operator: "/"
+        role: "numerator"
+      - target: "order_count"
+        operator: "/"
+        role: "denominator"
+    causal_factors: ["promo_discount_campaign"]
+
+  cogs:
+    formula: "SUM(unit_cost) for non-cancelled, non-returned items"
+    components: []
+    causal_factors: ["vendor_rebate_rate", "unit_cost_inflation"]
+
+  order_count:
+    formula: "COUNT(DISTINCT order_id)"
+    components: []
+    causal_factors: ["acquisition_cac", "promo_discount_campaign"]
+
+causal_factors:
+  sizing_fit_drift:
+    name_en: "Sizing & Fit Drift (EU Slim Fit)"
+    name_ja: "サイズ表改定・フィット感乖離"
+    description_en: "2026 EU Slim Fit chest/waist reduction on WM-JP-2048 driving size_too_small returns."
+    description_ja: "WM-JP-2048のEUスリムフィット寸法縮小に伴うsize_too_small返品増。"
+    related_skus: ["WM-JP-2048"]
+    documented_in:
+      - "ja/womens_sizing_change_2026.pdf"
+
+  product_quality_defect:
+    name_en: "Product Quality / Dye Lot Defect"
+    name_ja: "品質不良・染色ロット縮み"
+    description_en: "Q4 2025 Jeans shrinkage & mislabeling incident on JN-2025-881 spiking weekly return rate to 19.8%."
+    description_ja: "2025年Q4のJN-2025-881染色ロット縮み・ラベル誤貼付による週間返品率19.8%悪化。"
+    related_skus: ["JN-2025-881"]
+    documented_in:
+      - "ja/ops_q4_2025_return_postmortem.docx"
+
+  fulfillment_delay:
+    name_en: "Fulfillment Center Dispatch Delay"
+    name_ja: "物流拠点出荷遅延"
+    description_en: "Tokyo-East dispatch delays exceeding 48h or 3.5% weekly late rate trigger $18.50 penalty per parcel."
+    description_ja: "Tokyo-Eastの48時間超出荷遅延または週間遅延率3.5%超で1件あたり$18.50ペナルティ。"
+    related_skus: []
+    documented_in:
+      - "en/logistics_sla_2025.pdf"
+      - "en/ops_fulfillment_sop_2025.docx"
+
+  return_policy_terms:
+    name_en: "Category Return Policy & Fees"
+    name_ja: "カテゴリ別返品ポリシー・手数料"
+    description_en: "Category-specific return windows and restocking fees (Swim 14d/¥550, Accessories 21d/10%)."
+    description_ja: "カテゴリ別返品期限・手数料（水着14日/¥550、小物21日/10%）。"
+    related_skus: []
+    documented_in:
+      - "ja/return_policy_2025.pdf"
+
+  vendor_rebate_rate:
+    name_en: "Vendor Rebate Negotiation Target"
+    name_ja: "ベンダーリベート目標率"
+    description_en: "Executive confidential FY2026 vendor rebate target of 7.8% for Outerwear & Coats."
+    description_ja: "役員限定FY2026粗利改善戦略のOuterwear & Coatsリベート目標率7.8%。"
+    related_skus: []
+    documented_in:
+      - "ja/exec_fy2026_margin_strategy_confidential.docx"
+
+  unit_cost_inflation:
+    name_en: "Unit Cost & FX Hedging Buffer"
+    name_ja: "原価変動・為替ヘッジバッファ"
+    description_en: "Regional FX hedging buffer and gross margin floors (Japan 42.0%, 4.5% FX buffer)."
+    description_ja: "地域別為替ヘッジバッファと目標粗利率下限（日本42.0%、為替4.5%）。"
+    related_skus: []
+    documented_in:
+      - "en/global_pricing_handbook_2025.pdf"
+
+  acquisition_cac:
+    name_en: "Channel Acquisition CAC"
+    name_ja: "流入チャネル獲得単価 (CAC)"
+    description_en: "Target CAC benchmarks across channels (Search $14.20, Organic $3.80)."
+    description_ja: "チャネル別目標CAC基準（Search $14.20, Organic $3.80）。"
+    related_skus: []
+    documented_in:
+      - "en/q1_2026_category_review.pptx"
+
+  promo_discount_campaign:
+    name_en: "Promotional Discount Campaigns"
+    name_ja: "プロモーション割引施策"
+    description_en: "2026 promo calendar discounts (New Year 20% OFF, Golden Week 15% OFF, Black Friday 30% OFF)."
+    description_ja: "2026年セール割引施策（初売り20% OFF、GW 15% OFF、ブラックフライデー30% OFF）。"
+    related_skus: []
+    documented_in:
+      - "ja/promotion_calendar_2026.pptx"
+
+synonyms:
+  # Metrics (JA/EN)
+  "返品率": "return_rate"
+  "return rate": "return_rate"
+  "粗利": "gross_margin"
+  "粗利額": "gross_margin"
+  "gross margin": "gross_margin"
+  "純売上": "net_revenue"
+  "net revenue": "net_revenue"
+  "総取引額": "gmv"
+  "gmv": "gmv"
+  "平均注文単価": "average_order_value"
+  "aov": "average_order_value"
+  "注文件数": "order_count"
+  "注文数": "order_count"
+  "キャンセル率": "cancellation_rate"
+  "返品金額": "return_amount"
+  "原価": "cogs"
+  # Business Entities (JA/EN)
+  "顧客": "Customer"
+  "ユーザー": "Customer"
+  "ユーザ": "Customer"
+  "注文": "Order"
+  "受注明細": "OrderItem"
+  "商品": "Product"
+  "物流拠点": "DistributionCenter"
+  "流入チャネル": "MarketingChannel"
+  "返品イベント": "ReturnEvent"
+  "異常アラート": "AnomalyAlert"
+  # Streaming & Table aliases
+  "リアルタイム返品": "ecom.returns.events"
+  "リアルタイム注文": "ecom.orders.events"
+  "rt_window_metrics": "rt_window_metrics"
+  "rt_anomaly_alerts": "rt_anomaly_alerts"
+  "bq_storage_sink": "bq_storage_sink"
+  "flink_realtime_metrics": "flink_realtime_metrics"
+  # Causal Factors
+  "サイズ改定": "sizing_fit_drift"
+  "サイズ表改定": "sizing_fit_drift"
+  "品質不良": "product_quality_defect"
+  "出荷遅延": "fulfillment_delay"
+  "ベンダーリベート": "vendor_rebate_rate"

@@ -803,3 +803,96 @@
   required_facts: ["return_rate"]
   require_sql: true
   require_sandbox_spill: true
+
+# ==============================================================================
+# M7 Neo4j CE Multi-Hop Lineage & Business Ontology Questions (10 items: 5 JA + 5 EN)
+# ==============================================================================
+- id: Q061_JA_LINEAGE_STREAM_TO_KPI
+  stage: M7
+  lang: ja
+  intent: lineage_graph
+  role: analyst
+  question: "Kafkaのecom.returns.eventsトピックからBigQueryのmart_daily_category_kpisテーブルまで、どのような多ホップのデータ系譜（リネージュ）を経由して到達しますか？中間のジョブとテーブル名を順に教えてください。"
+  expected_tools: ["query_lineage_graph"]
+  required_facts: ["bq_storage_sink", "raw_stream_returns", "stg_stream_returns", "stg_order_items", "mart_order_items", "mart_daily_category_kpis"]
+
+- id: Q062_EN_LINEAGE_STREAM_DUAL_PATH
+  stage: M7
+  lang: en
+  intent: lineage_graph
+  role: ops
+  question: "Trace both downstream paths starting from Kafka topic ecom.orders.events: the real-time Flink path to PostgreSQL tables and the archival path via BigQuery Storage Write API."
+  expected_tools: ["query_lineage_graph"]
+  required_facts: ["flink_realtime_metrics", "rt_window_metrics", "bq_storage_sink", "raw_stream_orders"]
+
+- id: Q063_JA_LINEAGE_IMPACT_STG_PRODUCTS
+  stage: M7
+  lang: ja
+  intent: lineage_graph
+  role: analyst
+  question: "dbtモデルstg_productsのスキーマを変更した場合、下流に影響を受けるすべてのモデル・スナップショット・Power BIテーブルを系譜グラフから列挙してください。"
+  expected_tools: ["query_lineage_graph"]
+  required_facts: ["snap_products", "dim_products", "mart_order_items", "mart_daily_category_kpis"]
+
+- id: Q064_EN_LINEAGE_IMPACT_RAW_STREAM_RETURNS
+  stage: M7
+  lang: en
+  intent: lineage_graph
+  role: analyst
+  question: "If the BigQuery source table raw_stream_returns has a breaking schema change, which downstream dbt models, semantic models, and BI tables are impacted?"
+  expected_tools: ["query_lineage_graph"]
+  required_facts: ["stg_stream_returns", "stg_order_items", "mart_order_items", "mart_daily_category_kpis"]
+
+- id: Q065_JA_LINEAGE_COLUMN_GROSS_MARGIN
+  stage: M7
+  lang: ja
+  intent: lineage_graph
+  role: analyst
+  question: "mart_order_items.gross_marginカラムはどのdbtモデル・ソーステーブルのどのカラムから派生していますか？カラムレベルの系譜（リネージュ）を教えてください。"
+  expected_tools: ["query_lineage_graph"]
+  required_facts: ["sale_price", "stg_order_items", "stg_products"]
+
+- id: Q066_EN_LINEAGE_COLUMN_RETURN_RATE
+  stage: M7
+  lang: en
+  intent: lineage_graph
+  role: analyst
+  question: "Trace the column-level lineage for mart_daily_category_kpis.return_rate back through mart_order_items and staging tables."
+  expected_tools: ["query_lineage_graph"]
+  required_facts: ["mart_order_items", "is_returned", "is_cancelled"]
+
+- id: Q067_JA_ONTOLOGY_GROSS_MARGIN_TREE
+  stage: M7
+  lang: ja
+  intent: lineage_graph
+  role: analyst
+  question: "ビジネスオントロジーの指標分解ツリーに基づき、粗利（gross_margin）を構成する下位指標と計算関係（net_revenue、gmv、return_amount、cogs、order_count、average_order_value）を多ホップで説明してください。"
+  expected_tools: ["query_lineage_graph"]
+  required_facts: ["net_revenue", "cogs", "gmv", "return_amount"]
+
+- id: Q068_EN_ONTOLOGY_RETURN_RATE_FACTORS
+  stage: M7
+  lang: en
+  intent: lineage_graph
+  role: ops
+  question: "Using the business ontology graph, list the causal factors and real-time monitoring tables linked to return_rate."
+  expected_tools: ["query_lineage_graph"]
+  required_facts: ["sizing_fit_drift", "product_quality_defect", "fulfillment_delay", "rt_anomaly_alerts"]
+
+- id: Q069_JA_ONTOLOGY_ENTITY_GRAPH
+  stage: M7
+  lang: ja
+  intent: lineage_graph
+  role: analyst
+  question: "ビジネスオントロジーにおいて、顧客（Customer）から注文（Order）・受注明細（OrderItem）・商品（Product）・物流拠点（DistributionCenter）およびリアルタイム異常アラート（AnomalyAlert）までのエンティティ関係経路を説明してください。"
+  expected_tools: ["query_lineage_graph"]
+  required_facts: ["Order", "OrderItem", "Product", "DistributionCenter"]
+
+- id: Q070_EN_LINEAGE_PBI_TO_KAFKA
+  stage: M7
+  lang: en
+  intent: lineage_graph
+  role: analyst
+  question: "Trace upstream lineage from the Power BI mart_daily_category_kpis model all the way back to the Kafka streaming producer (event_producer)."
+  expected_tools: ["query_lineage_graph"]
+  required_facts: ["mart_daily_category_kpis", "mart_order_items", "stg_order_items", "event_producer"]

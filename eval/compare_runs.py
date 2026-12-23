@@ -252,7 +252,7 @@ def run_m6_ab_experiment(
     for strategy in strategies:
         acl_res = run_acl_audit(router, strategy)
         summary = run_eval(
-            stage="ALL",
+            stage="M2,M3,M4",
             strategy_tag=f"m6_ab_{strategy}",
             sync_dataset=sync_dataset,
             milestone_label="M6",
@@ -261,7 +261,7 @@ def run_m6_ab_experiment(
         # Ensure apples-to-apples warm-cache timing when initial run had any cold misses
         if summary["overall_cache_stats"]["hit_rate"] < 1.0:
             summary = run_eval(
-                stage="ALL",
+                stage="M2,M3,M4",
                 strategy_tag=f"m6_ab_{strategy}_warm",
                 sync_dataset=False,
                 milestone_label="M6",

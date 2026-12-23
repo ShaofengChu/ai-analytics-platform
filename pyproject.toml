@@ -33,6 +33,7 @@ dependencies = [
     "langgraph>=1.0.0",
     "langgraph-checkpoint-postgres>=3.0.0",
     "matplotlib>=3.9.0",
+    "neo4j>=5.26.0",
 ]
 
 [dependency-groups]

@@ -1,0 +1,92 @@
+{
+  "graph_sync": {
+    "neo4j_uri": "bolt://127.0.0.1:7687",
+    "nodes_total": 249,
+    "edges_total": 407,
+    "nodes_by_label": {
+      "BusinessEntity": 8,
+      "CausalFactor": 8,
+      "Column": 177,
+      "DataSource": 7,
+      "DbtModel": 12,
+      "DbtSnapshot": 1,
+      "KafkaTopic": 4,
+      "Metric": 13,
+      "PolicyDoc": 9,
+      "PowerBITable": 2,
+      "RealtimeTable": 2,
+      "SemanticModel": 3,
+      "StreamingJob": 3
+    },
+    "edges_by_type": {
+      "BACKED_BY": 14,
+      "DECOMPOSED_INTO": 12,
+      "DERIVES_COLUMN": 125,
+      "DOCUMENTED_IN": 9,
+      "DRIVEN_BY_FACTOR": 14,
+      "EXPOSED_IN_BI": 2,
+      "FEEDS": 35,
+      "HAS_COLUMN": 177,
+      "MEASURED_BY": 10,
+      "MONITORED_BY_REALTIME": 2,
+      "RELATES_TO": 7
+    },
+    "column_lineage_edges": 125,
+    "streaming_edges": 12,
+    "ontology_edges": 58,
+    "elapsed_ms": 5946
+  },
+  "m6_no_graph_baseline": {
+    "run_batch_id": "366ed91c",
+    "strategy_tag": "m6_no_graph_baseline",
+    "total_questions": 10,
+    "pass_rate": 0.0,
+    "answer_pass_rate": 0.3,
+    "avg_answer_fact_hit_rate": 0.433333,
+    "avg_tool_recall": 0.0,
+    "ja_pass_rate": 0.0,
+    "en_pass_rate": 0.0,
+    "avg_latency_ms": 11676.6,
+    "total_tokens": 78253,
+    "cache_hit_rate": 0.0,
+    "gemini_api_calls": 35,
+    "bq_queries_executed": 0
+  },
+  "m7_neo4j_run1": {
+    "run_batch_id": "be7207c0",
+    "strategy_tag": "m7_neo4j_run1",
+    "total_questions": 10,
+    "pass_rate": 1.0,
+    "answer_pass_rate": 1.0,
+    "avg_answer_fact_hit_rate": 0.975,
+    "avg_tool_recall": 1.0,
+    "ja_pass_rate": 1.0,
+    "en_pass_rate": 1.0,
+    "avg_latency_ms": 7217.4,
+    "total_tokens": 58759,
+    "cache_hit_rate": 0.032258,
+    "gemini_api_calls": 26,
+    "bq_queries_executed": 0
+  },
+  "m7_neo4j_run2": {
+    "run_batch_id": "7f510b7c",
+    "strategy_tag": "m7_neo4j_run2",
+    "total_questions": 10,
+    "pass_rate": 1.0,
+    "answer_pass_rate": 1.0,
+    "avg_answer_fact_hit_rate": 0.975,
+    "avg_tool_recall": 1.0,
+    "ja_pass_rate": 1.0,
+    "en_pass_rate": 1.0,
+    "avg_latency_ms": 67.8,
+    "total_tokens": 58759,
+    "cache_hit_rate": 1.0,
+    "gemini_api_calls": 0,
+    "bq_queries_executed": 0
+  },
+  "deltas": {
+    "pass_rate_delta": 1.0,
+    "answer_pass_rate_delta": 0.7,
+    "answer_fact_hit_delta": 0.541667
+  }
+}

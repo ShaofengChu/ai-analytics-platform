@@ -3,10 +3,10 @@
         dbt-debug dbt-parse dbt-compile dbt-build dbt-build-full dbt-test dbt-snapshot \
         mf-validate mf-list \
         init-topics submit-flink produce-anomaly run-bq-sink \
-        test-m1 test-m1-5 test-m2 test-m3 test-m4 test-m5 test-m6 \
-        verify-m1 verify-m1-5 verify-m2 verify-m3 verify-m4 verify-m5 verify-m6 \
+        test-m1 test-m1-5 test-m2 test-m3 test-m4 test-m5 test-m6 test-m7 \
+        verify-m1 verify-m1-5 verify-m2 verify-m3 verify-m4 verify-m5 verify-m6 verify-m7 \
         rag-sync rag-sync-live seed-verified-queries lint-context \
-        build-tree-index compile-wiki eval eval-m3 eval-m4 eval-m5 eval-m6 ui
+        build-tree-index compile-wiki sync-graph eval eval-m3 eval-m4 eval-m5 eval-m6 eval-m7 ui
 
 -include .env
 export
@@ -120,6 +120,9 @@ test-m5:
 test-m6:
 	$(PYTEST) tests/test_m6_ab_retrieval.py
 
+test-m7:
+	$(PYTEST) tests/test_m7_neo4j_lineage.py
+
 verify-m1: up-core dbt-debug dbt-build dbt-build test-m1
 
 verify-m1-5: up-core up-stream init-topics submit-flink produce-anomaly run-bq-sink dbt-build test-m1-5
@@ -169,6 +172,15 @@ eval-m6:
 	uv run --env-file .env python eval/compare_runs.py
 
 verify-m6: up-core up-obs build-tree-index compile-wiki eval-m6 test-m6
+
+# --- M7 Neo4j CE Ontology & Multi-Hop Lineage Graph ---
+sync-graph:
+	uv run --env-file .env python -m context_engine.graph_neo4j --sync
+
+eval-m7:
+	uv run --env-file .env python eval/benchmark_m7.py
+
+verify-m7: up-core up-obs up-graph sync-graph eval-m7 test-m7
 
 # --- Forward-Compatible Stubs (M6+) ---
 ui:

@@ -282,16 +282,18 @@ def run_eval(
     golden_set_path: Path = GOLDEN_SET_PATH,
     enable_verified_few_shot: bool = True,
     enable_memory: bool = True,
+    enable_lineage_graph: bool = True,
     milestone_label: Optional[str] = None,
     retrieval_strategy: Optional[str] = None,
 ) -> dict[str, Any]:
     all_items = yaml.safe_load(golden_set_path.read_text(encoding="utf-8")) or []
     stage_upper = stage.upper()
-    db_milestone = (milestone_label or stage_upper).upper()
+    stage_tokens = {s.strip() for s in stage_upper.split(",") if s.strip()}
+    db_milestone = (milestone_label or stage_upper.replace(",", "_")).upper()
     if stage_upper == "ALL":
         items = list(all_items)
     else:
-        items = [it for it in all_items if str(it.get("stage", "")).upper() == stage_upper]
+        items = [it for it in all_items if str(it.get("stage", "")).upper() in stage_tokens]
     if not items:
         raise ValueError(f"No golden set items found for stage '{stage}' in {golden_set_path}.")
 
@@ -341,6 +343,8 @@ def run_eval(
     doc_recall_scores: list[float] = []
     doc_recall_all_scores: list[float] = []
     fact_hit_scores: list[float] = []
+    answer_fact_hit_scores: list[float] = []
+    answer_pass_flags: list[bool] = []
     doc_pass_flags: list[bool] = []
     sql_first_pass_flags: list[bool] = []
     total_sql_repairs = 0
@@ -350,7 +354,7 @@ def run_eval(
     langfuse_traces_created = 0
 
     wf: Optional[AnalyticsWorkflow] = None
-    if any(str(it.get("stage", "")).upper() == "M4" for it in items):
+    if any(str(it.get("stage", "")).upper() in ("M4", "M7") for it in items):
         services = AgentServices(
             cache=cache,
             observability=obs,
@@ -385,7 +389,7 @@ def run_eval(
         trace_id: Optional[str] = None
         chosen_tool = ""
 
-        if item_stage == "M4" and wf is not None:
+        if item_stage in ("M4", "M7") and wf is not None:
             state = wf.invoke(
                 question=question,
                 role=role,
@@ -393,6 +397,7 @@ def run_eval(
                 thread_id=f"eval_{run_batch_id}_{q_id}",
                 enable_memory=enable_memory,
                 enable_verified_few_shot=enable_verified_few_shot,
+                enable_lineage_graph=(enable_lineage_graph if item_stage == "M7" else False),
                 retrieval_strategy=resolved_doc_strategy,
                 trace_name=f"eval_{db_milestone}_{q_id}",
                 stage_tag=db_milestone,
@@ -470,31 +475,56 @@ def run_eval(
                 doc_pass_flags.append(bool(doc_recall == 1.0 and fact_hit_rate >= 0.75))
 
             citations = state.get("citations") or []
-            sql_ok = (not it.get("require_sql")) or any(
-                c.get("type") in ("metricflow_sql", "safe_sql") and c.get("sql") for c in citations
-            )
-            win_ok = (not it.get("require_window_time")) or any(
-                c.get("type") == "realtime" and c.get("reference_watermark_utc") for c in citations
-            )
-            page_ok = (not it.get("require_page_citation")) or has_page_cite
-            spill_ok = (not it.get("require_sandbox_spill")) or any(
-                sr.get("spilled") and sr.get("table_ref") for sr in (state.get("sql_results") or [])
-            )
+            if item_stage == "M7":
+                ans_lower = str(state.get("final_answer") or "").lower()
+                ans_hits = sum(1 for f in req_facts if f.lower() in ans_lower)
+                ans_fact_rate = (ans_hits / len(req_facts)) if req_facts else 1.0
+                answer_fact_hit_scores.append(ans_fact_rate)
+                answer_ok = ans_fact_rate >= 0.75
+                answer_pass_flags.append(answer_ok)
+                cypher_ok = any(c.get("type") == "neo4j_lineage" and c.get("cypher") for c in citations)
+                lg_ev_blob = (
+                    ans_lower
+                    + "\n"
+                    + json.dumps(state.get("lineage_results") or [], ensure_ascii=False, default=str).lower()
+                )
+                ev_hits = sum(1 for f in req_facts if f.lower() in lg_ev_blob)
+                fact_hit_rate = (ev_hits / len(req_facts)) if req_facts else 1.0
+                passed = (tool_recall == 1.0 and answer_ok and cypher_ok)
+                sql_ok = True
+                win_ok = True
+                page_ok = True
+                spill_ok = True
+                detail_msg = (
+                    f"tools={exec_tools} (rec={tool_recall:.2f}), "
+                    f"ans_facts={ans_hits}/{len(req_facts)}, ev_facts={ev_hits}/{len(req_facts)}, cypher_ok={cypher_ok}"
+                )
+            else:
+                sql_ok = (not it.get("require_sql")) or any(
+                    c.get("type") in ("metricflow_sql", "safe_sql") and c.get("sql") for c in citations
+                )
+                win_ok = (not it.get("require_window_time")) or any(
+                    c.get("type") == "realtime" and c.get("reference_watermark_utc") for c in citations
+                )
+                page_ok = (not it.get("require_page_citation")) or has_page_cite
+                spill_ok = (not it.get("require_sandbox_spill")) or any(
+                    sr.get("spilled") and sr.get("table_ref") for sr in (state.get("sql_results") or [])
+                )
 
-            passed = (
-                tool_recall == 1.0
-                and doc_recall == 1.0
-                and fact_hit_rate >= 0.75
-                and sql_ok
-                and win_ok
-                and page_ok
-                and spill_ok
-            )
-            detail_msg = (
-                f"tools={exec_tools} (rec={tool_recall:.2f}), docs_rec={doc_recall:.2f}, "
-                f"facts={fact_hits}/{len(req_facts)}, sql_ok={sql_ok}, win_ok={win_ok}, "
-                f"page_ok={page_ok}, spill_ok={spill_ok}"
-            )
+                passed = (
+                    tool_recall == 1.0
+                    and doc_recall == 1.0
+                    and fact_hit_rate >= 0.75
+                    and sql_ok
+                    and win_ok
+                    and page_ok
+                    and spill_ok
+                )
+                detail_msg = (
+                    f"tools={exec_tools} (rec={tool_recall:.2f}), docs_rec={doc_recall:.2f}, "
+                    f"facts={fact_hits}/{len(req_facts)}, sql_ok={sql_ok}, win_ok={win_ok}, "
+                    f"page_ok={page_ok}, spill_ok={spill_ok}"
+                )
             if state.get("tool_errors"):
                 detail_msg += f", tool_errors={state['tool_errors']}"
 
@@ -912,6 +942,8 @@ def run_eval(
         "doc_pass_rate": round(sum(1 for f in doc_pass_flags if f) / len(doc_pass_flags), 6) if doc_pass_flags else None,
         "avg_doc_recall_all": round(sum(doc_recall_all_scores) / len(doc_recall_all_scores), 6) if doc_recall_all_scores else None,
         "avg_fact_hit_rate": round(sum(fact_hit_scores) / len(fact_hit_scores), 6) if fact_hit_scores else None,
+        "avg_answer_fact_hit_rate": round(sum(answer_fact_hit_scores) / len(answer_fact_hit_scores), 6) if answer_fact_hit_scores else None,
+        "answer_pass_rate": round(sum(1 for f in answer_pass_flags if f) / len(answer_pass_flags), 6) if answer_pass_flags else None,
         "sql_first_pass_rate": sql_first_pass_rate,
         "total_sql_repairs": total_sql_repairs,
         "total_tokens": total_llm_tokens,
@@ -941,6 +973,7 @@ def main() -> None:
     parser.add_argument("--no-sync-dataset", action="store_true", help="Skip Langfuse dataset item sync.")
     parser.add_argument("--no-verified-few-shot", action="store_true", help="Disable verified query recall/fast-path.")
     parser.add_argument("--no-memory", action="store_true", help="Disable user_memory loading.")
+    parser.add_argument("--no-lineage-graph", action="store_true", help="Disable Neo4j lineage graph tool.")
     parser.add_argument("--milestone-label", default=None, help="Override eval_runs.milestone column.")
     parser.add_argument("--strategy", default=None, help="Retrieval strategy: hybrid | tree_index | llm_wiki | auto.")
     args = parser.parse_args()
@@ -951,6 +984,7 @@ def main() -> None:
         sync_dataset=not args.no_sync_dataset,
         enable_verified_few_shot=not args.no_verified_few_shot,
         enable_memory=not args.no_memory,
+        enable_lineage_graph=not args.no_lineage_graph,
         milestone_label=args.milestone_label,
         retrieval_strategy=args.strategy,
     )

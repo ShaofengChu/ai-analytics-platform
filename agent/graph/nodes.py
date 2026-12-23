@@ -27,6 +27,7 @@ from agent.realtime import RealtimeMetricsService
 from agent.sandbox import SPILL_ROW_THRESHOLD, DuckDBSandbox, SandboxSecurityError
 from agent.semantic import MetricFlowService
 from context_engine.assembler import ContextAssembler, estimate_tokens
+from context_engine.graph_neo4j import Neo4jLineageGraph
 from context_engine.retrieval.qdrant_hybrid import QdrantHybridRetriever
 from context_engine.retrieval.router import RetrievalRouter
 
@@ -83,6 +84,23 @@ Routing rules:
 - If the question asks for detailed certified rows + statistical calculation (correlation, std, percentiles, chart), plan `run_safe_sql` followed by `run_python_sandbox` with `"table_ref": "$LAST_TABLE_REF"`.
 - Always use exact certified relation names provided in the dynamic table catalog below.
 - Return valid JSON object only."""
+
+_ROUTER_SYSTEM_PROMPT_WITH_GRAPH = _ROUTER_SYSTEM_PROMPT.replace(
+    '- Return valid JSON object only."""',
+    "",
+).replace(
+    "- Return valid JSON object only.",
+    """6. `query_lineage_graph`
+   args: {"entity": "node/metric/topic/column/ontology name", "hops": 5, "direction": "both" | "upstream" | "downstream" | "ontology", "include_columns": bool}
+   Use for ANY question about:
+   - Data lineage (upstream sources, downstream BI/mart impact, schema-change impact analysis, snapshot dependencies)
+   - Streaming pipeline topology (Kafka topics like `ecom.returns.events` / `ecom.orders.events`, Flink SQL jobs, BigQuery Storage Write API sink, real-time Postgres tables)
+   - Column-level lineage (set `include_columns: true` and pass `<model>.<column>` or model name)
+   - Metric factor decomposition (`gross_margin`, `net_revenue`, `gmv`, `return_rate` causal factors & formulas)
+   - Business ontology entity relationships (`Customer`, `Order`, `OrderItem`, `Product`, `DistributionCenter`, `ReturnEvent`, `AnomalyAlert`)
+   Set `intent: "lineage_graph"` when graph traversal is the primary task (you may emit multiple `query_lineage_graph` calls if needed).
+- Return valid JSON object only.""",
+)
 
 
 def _detect_lang(question: str, explicit_lang: Optional[str] = None) -> str:
@@ -226,6 +244,7 @@ class AgentServices:
     rt_service: Optional[RealtimeMetricsService] = None
     retriever: Optional[QdrantHybridRetriever] = None
     retrieval_router: Optional[RetrievalRouter] = None
+    lineage_graph: Optional[Neo4jLineageGraph] = None
     llm: Optional[GeminiGateway] = None
     sandbox: Optional[DuckDBSandbox] = None
     assembler: Optional[ContextAssembler] = None
@@ -266,6 +285,15 @@ class AgentServices:
                 gateway=self.llm,
                 observability=self.observability,
             )
+
+
+    def get_lineage_graph(self) -> Neo4jLineageGraph:
+        if self.lineage_graph is None:
+            self.lineage_graph = Neo4jLineageGraph(
+                cache=self.cache,
+                observability=self.observability,
+            )
+        return self.lineage_graph
 
 
 def make_memory_loader_node(services: AgentServices):
@@ -333,6 +361,7 @@ def make_router_node(services: AgentServices):
         role = (state.get("role") or "analyst").strip().lower()
         lang = _detect_lang(question, state.get("lang"))
         enable_vqr = bool(state.get("enable_verified_few_shot", True))
+        enable_graph = bool(state.get("enable_lineage_graph", False))
         recalled_vqr = list(state.get("recalled_verified_queries") or [])
 
         # High-confidence verified golden query fast-path (skips router LLM call, 0 extra tokens)
@@ -403,12 +432,13 @@ def make_router_node(services: AgentServices):
 
         with services.observability.tool_span(
             name="langgraph_node_router",
-            input={"question": question, "role": role, "lang": lang, "few_shot_count": len(recalled_vqr)},
+            input={"question": question, "role": role, "lang": lang, "few_shot_count": len(recalled_vqr), "enable_graph": enable_graph},
         ) as span:
+            sys_prompt = _ROUTER_SYSTEM_PROMPT_WITH_GRAPH if enable_graph else _ROUTER_SYSTEM_PROMPT
             resp = services.llm.generate(  # type: ignore[union-attr]
                 prompt=prompt,
                 tier="fast",
-                system_instruction=_ROUTER_SYSTEM_PROMPT,
+                system_instruction=sys_prompt,
                 temperature=0.0,
                 response_mime_type="application/json",
                 trace_name="langgraph_router",
@@ -457,6 +487,7 @@ def make_tool_execution_node(services: AgentServices):
         rag_results: list[dict[str, Any]] = []
         sql_results: list[dict[str, Any]] = []
         sandbox_results: list[dict[str, Any]] = []
+        lineage_results: list[dict[str, Any]] = []
         citations: list[dict[str, Any]] = []
         errors: list[str] = []
 
@@ -727,6 +758,25 @@ def make_tool_execution_node(services: AgentServices):
                                 "charts": sbx_res.charts,
                             }
                         )
+                    elif tool_name == "query_lineage_graph":
+                        lg_res = services.get_lineage_graph().query_lineage_graph(
+                            entity=str(args.get("entity") or question),
+                            hops=int(args.get("hops") or 5),
+                            direction=str(args.get("direction") or "both"),
+                            include_columns=bool(args.get("include_columns", False)),
+                            role=role,
+                        )
+                        lineage_results.append(lg_res.to_dict())
+                        executed.append("query_lineage_graph")
+                        cache_all_hit = cache_all_hit and lg_res.cache_hit
+                        citations.append(
+                            {
+                                "type": "neo4j_lineage",
+                                "entity": lg_res.resolved_node_id or lg_res.entity,
+                                "hops": lg_res.hops,
+                                "cypher": lg_res.cypher_queries,
+                            }
+                        )
                     else:
                         errors.append(f"Unknown planned tool '{tool_name}' skipped.")
                 except Exception as exc:
@@ -750,6 +800,7 @@ def make_tool_execution_node(services: AgentServices):
             "rag_results": rag_results,
             "sql_results": sql_results,
             "sandbox_results": sandbox_results,
+            "lineage_results": lineage_results,
             "last_table_ref": last_table_ref,
             "tool_errors": errors,
             "citations": citations,
@@ -781,6 +832,7 @@ def make_context_assembler_node(services: AgentServices):
             sql_results=state.get("sql_results"),
             sandbox_results=state.get("sandbox_results"),
             rag_results=state.get("rag_results"),
+            lineage_results=state.get("lineage_results"),
             tool_errors=state.get("tool_errors"),
             conversation_history=state.get("conversation_history"),
             compacted_summary=state.get("compacted_summary"),

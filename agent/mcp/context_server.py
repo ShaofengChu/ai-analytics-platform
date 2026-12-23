@@ -20,6 +20,7 @@ from agent.memory import MemoryService
 from agent.realtime import RealtimeMetricsService
 from agent.sandbox import SPILL_ROW_THRESHOLD, DuckDBSandbox
 from agent.semantic import MetricFlowService
+from context_engine.graph_neo4j import Neo4jLineageGraph
 from context_engine.retrieval.qdrant_hybrid import QdrantHybridRetriever
 from context_engine.retrieval.router import RetrievalRouter
 
@@ -36,6 +37,7 @@ _retriever: Optional[QdrantHybridRetriever] = None
 _retrieval_router: Optional[RetrievalRouter] = None
 _sandbox: Optional[DuckDBSandbox] = None
 _memory: Optional[MemoryService] = None
+_lineage_graph: Optional[Neo4jLineageGraph] = None
 
 
 def _get_cache() -> PostgresExecutionCache:
@@ -103,6 +105,13 @@ def _get_memory() -> MemoryService:
     if _memory is None:
         _memory = MemoryService(catalog=_get_catalog())
     return _memory
+
+
+def _get_lineage_graph() -> Neo4jLineageGraph:
+    global _lineage_graph
+    if _lineage_graph is None:
+        _lineage_graph = Neo4jLineageGraph(cache=_get_cache())
+    return _lineage_graph
 
 
 @mcp.tool()
@@ -250,6 +259,25 @@ def get_user_memory(
     """Retrieve persisted user memory entries from PostgreSQL."""
     recs = _get_memory().get_user_memories(user_id=user_id, memory_type=memory_type)
     return [r.to_dict() for r in recs]
+
+
+@mcp.tool()
+def query_lineage_graph(
+    entity: str,
+    hops: int = 4,
+    direction: str = "both",
+    include_columns: bool = False,
+    role: str = "analyst",
+) -> dict[str, Any]:
+    """Query Neo4j CE multi-hop business ontology, dbt/column lineage, and Kafka/Flink streaming paths."""
+    res = _get_lineage_graph().query_lineage_graph(
+        entity=entity,
+        hops=hops,
+        direction=direction,
+        include_columns=include_columns,
+        role=role,
+    )
+    return res.to_dict()
 
 
 if __name__ == "__main__":

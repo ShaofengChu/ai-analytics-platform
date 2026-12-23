@@ -16,6 +16,7 @@ class AnalyticsAgentState(TypedDict, total=False):
     thread_id: str
     enable_memory: bool
     enable_verified_few_shot: bool
+    enable_lineage_graph: bool
     retrieval_strategy: Optional[str]
     conversation_history: list[dict[str, Any]]
     compacted_summary: str
@@ -38,6 +39,7 @@ class AnalyticsAgentState(TypedDict, total=False):
     rag_results: list[dict[str, Any]]
     sql_results: list[dict[str, Any]]
     sandbox_results: list[dict[str, Any]]
+    lineage_results: list[dict[str, Any]]
     last_table_ref: Optional[str]
     tool_errors: list[str]
     sql_attempts: int
