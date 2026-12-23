@@ -1,4 +1,4 @@
-"""LangGraph State Schema for the AI Data Analytics Agent (EDD v2.1 - M4)."""
+"""LangGraph State Schema for the AI Data Analytics Agent (EDD v2.1 - M8)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from typing import Any, Optional, TypedDict
 
 
 class AnalyticsAgentState(TypedDict, total=False):
-    """Shared state across Router -> Tool Execution -> Context Assembler -> Synthesis."""
+    """Shared state across Router -> Isolated Sub-graphs -> Context Assembler -> Synthesis -> Verifier."""
 
     # Inputs
     question: str
@@ -25,6 +25,10 @@ class AnalyticsAgentState(TypedDict, total=False):
     verified_queries: list[str]
     recalled_user_memories: list[dict[str, Any]]
     recalled_verified_queries: list[dict[str, Any]]
+    alert_context: Optional[dict[str, Any]]
+    pending_high_risk_action: Optional[dict[str, Any]]
+    require_approval_for_high_risk: bool
+    approval_decision: Optional[dict[str, Any]]
 
     # Router outputs
     intent: str
@@ -32,7 +36,9 @@ class AnalyticsAgentState(TypedDict, total=False):
     tool_plan: list[dict[str, Any]]
     verified_fast_path_hit: bool
 
-    # Tool execution outputs
+    # Multi-agent sub-graph distilled outputs (private scratchpads never enter main state)
+    subagents_invoked: list[str]
+    subagent_briefs: dict[str, str]
     tool_calls_executed: list[str]
     metric_results: list[dict[str, Any]]
     realtime_results: list[dict[str, Any]]
@@ -51,8 +57,11 @@ class AnalyticsAgentState(TypedDict, total=False):
     assembled_user_prompt: str
     context_budget_report: dict[str, Any]
 
-    # Synthesis & audit outputs
+    # Synthesis, verifier & audit outputs
     final_answer: str
+    verification_report: dict[str, Any]
+    confidence_level: str
+    confidence_score: float
     citations: list[dict[str, Any]]
     total_tokens: int
     cache_all_hit: bool

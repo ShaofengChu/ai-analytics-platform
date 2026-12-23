@@ -186,8 +186,15 @@ class ContextAssembler:
         rag_results: Optional[list[dict[str, Any]]] = None,
         lineage_results: Optional[list[dict[str, Any]]] = None,
         tool_errors: Optional[list[str]] = None,
+        subagent_briefs: Optional[dict[str, str]] = None,
     ) -> str:
         sections: list[str] = []
+
+        if subagent_briefs:
+            b_lines = ["### Isolated Sub-Agent Briefs"]
+            for sg_name in sorted(subagent_briefs.keys()):
+                b_lines.append(f"- `{sg_name}`: {subagent_briefs[sg_name]}")
+            sections.append("\n".join(b_lines))
 
         if realtime_results:
             cleaned = _strip_volatile(realtime_results)
@@ -300,6 +307,7 @@ class ContextAssembler:
         rag_results: Optional[list[dict[str, Any]]] = None,
         lineage_results: Optional[list[dict[str, Any]]] = None,
         tool_errors: Optional[list[str]] = None,
+        subagent_briefs: Optional[dict[str, str]] = None,
         conversation_history: Optional[list[dict[str, Any]]] = None,
         compacted_summary: Optional[str] = None,
         user_memory: Optional[list[str]] = None,
@@ -331,6 +339,7 @@ class ContextAssembler:
             rag_results=rag_results,
             lineage_results=lineage_results,
             tool_errors=tool_errors,
+            subagent_briefs=subagent_briefs,
         )
         z3, t3 = _truncate_to_tokens(z3_raw, limits["evidence_and_sandbox"])
         if t3:

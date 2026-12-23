@@ -1,0 +1,33 @@
+table quota_and_cache_summary
+	description: "PostgreSQL cache token savings and BigQuery Always-Free quota watermark."
+	annotation monitor_source = parquet
+
+	column category
+		dataType: string
+
+	column metric_key
+		dataType: string
+		isKey
+
+	column cached_entries
+		dataType: int64
+
+	column total_tokens_saved
+		dataType: int64
+
+	column bytes_value
+		dataType: int64
+
+	column free_tier_limit_bytes
+		dataType: int64
+
+	column free_tier_usage_pct
+		dataType: double
+
+	partition quota_and_cache_summary = m
+		mode: import
+		source =
+			let
+				Source = Parquet.Document(File.Contents("data/powerbi/quota_and_cache_summary.parquet"))
+			in
+				Source

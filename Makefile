@@ -3,10 +3,11 @@
         dbt-debug dbt-parse dbt-compile dbt-build dbt-build-full dbt-test dbt-snapshot \
         mf-validate mf-list \
         init-topics submit-flink produce-anomaly run-bq-sink \
-        test-m1 test-m1-5 test-m2 test-m3 test-m4 test-m5 test-m6 test-m7 \
-        verify-m1 verify-m1-5 verify-m2 verify-m3 verify-m4 verify-m5 verify-m6 verify-m7 \
+        test-m1 test-m1-5 test-m2 test-m3 test-m4 test-m5 test-m6 test-m7 test-m8 \
+        verify-m1 verify-m1-5 verify-m2 verify-m3 verify-m4 verify-m5 verify-m6 verify-m7 verify-m8 \
         rag-sync rag-sync-live seed-verified-queries lint-context \
-        build-tree-index compile-wiki sync-graph eval eval-m3 eval-m4 eval-m5 eval-m6 eval-m7 ui
+        build-tree-index compile-wiki sync-graph sync-metadata export-eval-parquet \
+        eval eval-m3 eval-m4 eval-m5 eval-m6 eval-m7 eval-m8 ui
 
 -include .env
 export
@@ -123,6 +124,9 @@ test-m6:
 test-m7:
 	$(PYTEST) tests/test_m7_neo4j_lineage.py
 
+test-m8:
+	$(PYTEST) tests/test_m8_multiagent_verifier_om_dashboards.py
+
 verify-m1: up-core dbt-debug dbt-build dbt-build test-m1
 
 verify-m1-5: up-core up-stream init-topics submit-flink produce-anomaly run-bq-sink dbt-build test-m1-5
@@ -182,6 +186,18 @@ eval-m7:
 
 verify-m7: up-core up-obs up-graph sync-graph eval-m7 test-m7
 
-# --- Forward-Compatible Stubs (M6+) ---
+# --- M8 Multi-Agent Isolation, Verifier, OpenMetadata & Dual Dashboards ---
+sync-metadata:
+	uv run --env-file .env python -m context_engine.sync_metadata --sync
+
+export-eval-parquet:
+	uv run --env-file .env python eval/export_eval_parquet.py
+
+eval-m8:
+	uv run --env-file .env python eval/benchmark_m8.py
+
+verify-m8: up-core up-obs up-graph up-catalog sync-metadata eval-m8 export-eval-parquet lint-context test-m8
+
+# --- Streamlit JA/EN Dual Dashboard Frontend ---
 ui:
-	@echo "ui will be implemented in M8 (Streamlit JA/EN Dashboard)"
+	uv run --env-file .env streamlit run app/streamlit_app.py

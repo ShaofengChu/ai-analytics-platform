@@ -229,3 +229,45 @@ class RealtimeMetricsService:
         with self._lock:
             self._cache_hits = 0
             self._cache_misses = 0
+
+    def update_alert_status(
+        self,
+        alert_id: str,
+        status: str,
+        agent_trace_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Controlled status transition on PostgreSQL `rt_anomaly_alerts`.
+
+        Should only be called when recording an attribution trace ID or after
+        explicit human approval via the Verifier interrupt gate.
+        """
+        norm_status = (status or "").strip().upper()
+        if norm_status not in {"OPEN", "INVESTIGATED", "RESOLVED"}:
+            raise ValueError(f"Invalid alert status '{status}'. Expected OPEN, INVESTIGATED, or RESOLVED.")
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                if agent_trace_id:
+                    cur.execute(
+                        """
+                        UPDATE rt_anomaly_alerts
+                        SET status = %s, agent_trace_id = %s
+                        WHERE alert_id::text = %s
+                        RETURNING alert_id::text, status, agent_trace_id
+                        """,
+                        (norm_status, str(agent_trace_id), str(alert_id)),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        UPDATE rt_anomaly_alerts
+                        SET status = %s
+                        WHERE alert_id::text = %s
+                        RETURNING alert_id::text, status, agent_trace_id
+                        """,
+                        (norm_status, str(alert_id)),
+                    )
+                row = cur.fetchone()
+            conn.commit()
+        if row is None:
+            return {"updated": False, "alert_id": str(alert_id), "status": norm_status, "agent_trace_id": agent_trace_id}
+        return {"updated": True, "alert_id": row[0], "status": row[1], "agent_trace_id": row[2]}

@@ -1,0 +1,40 @@
+{
+  "openmetadata_url": "http://127.0.0.1:8585/api/v1",
+  "openmetadata_version": "1.6.4",
+  "governance_tags_synced": 4,
+  "kafka_topics_synced": 4,
+  "pipelines_synced": 2,
+  "bigquery_dbt_tables_synced": 20,
+  "postgres_tables_synced": 6,
+  "powerbi_dashboards_synced": 2,
+  "lineage_edges_synced": 32,
+  "column_lineage_groups": 4,
+  "verified_lineage": {
+    "business_dashboard_upstream_edges": 17,
+    "agent_monitor_upstream_edges": 2
+  },
+  "dashboard_fqns": {
+    "business_dashboard": "ai_analytics_powerbi.business_dashboard",
+    "agent_monitor": "ai_analytics_powerbi.agent_monitor"
+  },
+  "postgres_fqns": {
+    "rt_window_metrics": "ai_analytics_postgres.ai_analytics.public.rt_window_metrics",
+    "rt_anomaly_alerts": "ai_analytics_postgres.ai_analytics.public.rt_anomaly_alerts",
+    "eval_runs": "ai_analytics_postgres.ai_analytics.public.eval_runs",
+    "verified_queries": "ai_analytics_postgres.ai_analytics.public.verified_queries",
+    "user_memory": "ai_analytics_postgres.ai_analytics.public.user_memory",
+    "execution_cache": "ai_analytics_postgres.ai_analytics.public.execution_cache"
+  },
+  "bigquery_fqns_sample": {
+    "dim_products": "ai_analytics_bigquery.valued-visitor-372103.ai_analytics_marts.dim_products",
+    "dim_users": "ai_analytics_bigquery.valued-visitor-372103.ai_analytics_marts.dim_users",
+    "distribution_centers": "ai_analytics_bigquery.valued-visitor-372103.thelook_ecommerce.distribution_centers",
+    "mart_daily_category_kpis": "ai_analytics_bigquery.valued-visitor-372103.ai_analytics_marts.mart_daily_category_kpis",
+    "mart_order_items": "ai_analytics_bigquery.valued-visitor-372103.ai_analytics_marts.mart_order_items",
+    "metricflow_time_spine": "ai_analytics_bigquery.valued-visitor-372103.ai_analytics_semantic.metricflow_time_spine",
+    "order_items": "ai_analytics_bigquery.valued-visitor-372103.thelook_ecommerce.order_items",
+    "orders": "ai_analytics_bigquery.valued-visitor-372103.thelook_ecommerce.orders",
+    "products": "ai_analytics_bigquery.valued-visitor-372103.thelook_ecommerce.products",
+    "raw_stream_orders": "ai_analytics_bigquery.valued-visitor-372103.ai_analytics_raw_stream.raw_stream_orders"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "name": "AgentMonitorDashboard",
+  "sections": [
+    {
+      "name": "MilestoneCurve",
+      "displayName": "M2->M8 Iteration Curve & Accuracy",
+      "visualContainers": [
+        {
+          "name": "summary_kpis",
+          "visualType": "card",
+          "projections": ["eval_runs.eval_pass_rate", "eval_runs.avg_faithfulness_score", "eval_runs.cache_hit_rate", "eval_runs.bq_query_free_tier_pct"]
+        },
+        {
+          "name": "milestone_pass_rate_line",
+          "visualType": "lineChart",
+          "projections": ["milestone_summary.milestone", "milestone_summary.pass_rate", "milestone_summary.ja_pass_rate", "milestone_summary.en_pass_rate"]
+        },
+        {
+          "name": "latency_tokens_combo",
+          "visualType": "lineClusteredColumnComboChart",
+          "projections": ["milestone_summary.milestone", "milestone_summary.avg_latency_ms", "milestone_summary.avg_tokens"]
+        }
+      ]
+    },
+    {
+      "name": "QuotaAndCache",
+      "displayName": "Free-Tier Quota & Cache Savings",
+      "visualContainers": [
+        {
+          "name": "cache_savings_bar",
+          "visualType": "barChart",
+          "projections": ["quota_and_cache_summary.metric_key", "quota_and_cache_summary.total_tokens_saved", "quota_and_cache_summary.cached_entries"]
+        },
+        {
+          "name": "bq_quota_gauge",
+          "visualType": "gauge",
+          "projections": ["quota_and_cache_summary.free_tier_usage_pct"]
+        }
+      ]
+    }
+  ]
+}

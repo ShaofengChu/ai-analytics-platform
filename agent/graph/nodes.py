@@ -834,6 +834,7 @@ def make_context_assembler_node(services: AgentServices):
             rag_results=state.get("rag_results"),
             lineage_results=state.get("lineage_results"),
             tool_errors=state.get("tool_errors"),
+            subagent_briefs=state.get("subagent_briefs"),
             conversation_history=state.get("conversation_history"),
             compacted_summary=state.get("compacted_summary"),
             user_memory=state.get("user_memory"),

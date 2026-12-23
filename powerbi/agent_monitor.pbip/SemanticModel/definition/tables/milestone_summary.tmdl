@@ -1,0 +1,54 @@
+table milestone_summary
+	description: "Aggregated M2->M8 iteration curve metrics exported to Parquet for Power BI Agent Monitor."
+	annotation monitor_source = parquet
+
+	column milestone
+		dataType: string
+		isKey
+
+	column milestone_order
+		dataType: int64
+
+	column eval_count
+		dataType: int64
+
+	column pass_rate
+		dataType: double
+
+	column ja_pass_rate
+		dataType: double
+
+	column en_pass_rate
+		dataType: double
+
+	column avg_faithfulness
+		dataType: double
+
+	column avg_latency_ms
+		dataType: double
+
+	column p95_latency_ms
+		dataType: double
+
+	column avg_tokens
+		dataType: double
+
+	column total_tokens
+		dataType: int64
+
+	column cache_hit_rate
+		dataType: double
+
+	column total_bq_bytes_scanned
+		dataType: int64
+
+	column bq_free_tier_usage_pct
+		dataType: double
+
+	partition milestone_summary = m
+		mode: import
+		source =
+			let
+				Source = Parquet.Document(File.Contents("data/powerbi/milestone_summary.parquet"))
+			in
+				Source

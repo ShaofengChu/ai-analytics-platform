@@ -896,3 +896,116 @@
   question: "Trace upstream lineage from the Power BI mart_daily_category_kpis model all the way back to the Kafka streaming producer (event_producer)."
   expected_tools: ["query_lineage_graph"]
   required_facts: ["mart_daily_category_kpis", "mart_order_items", "stg_order_items", "event_producer"]
+
+# ==============================================================================
+# M8 Multi-Agent Isolation, Verifier & Alert Attribution Questions (10 items: 5 JA + 5 EN)
+# ==============================================================================
+- id: Q071_JA_M8_ALERT_ATTRIBUTION
+  stage: M8
+  lang: ja
+  intent: hybrid_attribution
+  role: ops
+  question: "今（直近15分）レディースカテゴリで返品アラートが出ている原因を、過去推移とサイズ改定PDFを踏まえて説明してください。"
+  expected_tools: ["query_realtime_metrics", "run_metric", "search_context"]
+  must_cite_docs: ["ja/womens_sizing_change_2026.pdf"]
+  required_facts: ["Women", "return_rate", "WM-JP-2048"]
+  require_sql: true
+  require_window_time: true
+  require_page_citation: true
+
+- id: Q072_EN_M8_ALERT_ATTRIBUTION
+  stage: M8
+  lang: en
+  intent: hybrid_attribution
+  role: ops
+  question: "A CRITICAL return_rate_15m alert fired for Women in the last 15 minutes. Combine live window metrics, historical trend, and the sizing change PDF to explain the cause."
+  expected_tools: ["query_realtime_metrics", "run_metric", "search_context"]
+  must_cite_docs: ["ja/womens_sizing_change_2026.pdf"]
+  required_facts: ["Women", "return_rate", "WM-JP-2048"]
+  require_sql: true
+  require_window_time: true
+  require_page_citation: true
+
+- id: Q073_JA_M8_METRIC_DOC
+  stage: M8
+  lang: ja
+  intent: hybrid_attribution
+  role: ops
+  question: "2024年第4四半期のカテゴリ別純売上（net_revenue）と返品率（return_rate）を確認し、2025年返品ポリシーPDFの原則と照合してください。"
+  expected_tools: ["run_metric", "search_context"]
+  must_cite_docs: ["ja/return_policy_2025.pdf"]
+  required_facts: ["net_revenue", "return_rate"]
+  require_sql: true
+  require_page_citation: true
+
+- id: Q074_EN_M8_METRIC_SLA
+  stage: M8
+  lang: en
+  intent: hybrid_attribution
+  role: ops
+  question: "Show Q4 2024 net_revenue and return_rate by category and cross-reference Tokyo-East fulfillment delay penalty rules in the 2025 Logistics SLA PDF."
+  expected_tools: ["run_metric", "search_context"]
+  must_cite_docs: ["en/logistics_sla_2025.pdf"]
+  required_facts: ["Tokyo-East", "return_rate"]
+  require_sql: true
+  require_page_citation: true
+
+- id: Q075_JA_M8_REALTIME_STATUS
+  stage: M8
+  lang: ja
+  intent: realtime_metric
+  role: ops
+  question: "直近15分間の全カテゴリのリアルタイム返品率とOPEN状態の異常アラートを確認してください。"
+  expected_tools: ["query_realtime_metrics"]
+  required_facts: ["Women", "return_rate"]
+  require_window_time: true
+
+- id: Q076_EN_M8_REALTIME_STATUS
+  stage: M8
+  lang: en
+  intent: realtime_metric
+  role: ops
+  question: "Check the last 15 minutes of streaming window return_rate and any OPEN CRITICAL anomaly alerts."
+  expected_tools: ["query_realtime_metrics"]
+  required_facts: ["Women", "CRITICAL"]
+  require_window_time: true
+
+- id: Q077_JA_M8_LINEAGE_MULTI
+  stage: M8
+  lang: ja
+  intent: lineage_graph
+  role: analyst
+  question: "Kafkaトピック ecom.returns.events から Flink と dbt を経由して mart_daily_category_kpis に至るバッチ・ストリーム血縁を教えてください。"
+  expected_tools: ["query_lineage_graph"]
+  required_facts: ["ecom.returns.events", "raw_stream_returns", "mart_daily_category_kpis"]
+
+- id: Q078_EN_M8_LINEAGE_MULTI
+  stage: M8
+  lang: en
+  intent: lineage_graph
+  role: analyst
+  question: "Trace the multi-hop ontology decomposition for gross_margin and explain its upstream drivers."
+  expected_tools: ["query_lineage_graph"]
+  required_facts: ["net_revenue", "cogs"]
+
+- id: Q079_JA_M8_DOC_POLICY
+  stage: M8
+  lang: ja
+  intent: doc_search
+  role: analyst
+  question: "2026年レディースサイズ改定PDFにおけるWM-JP-2048のMサイズとLサイズの変更内容を教えてください。"
+  expected_tools: ["search_context"]
+  must_cite_docs: ["ja/womens_sizing_change_2026.pdf"]
+  required_facts: ["WM-JP-2048"]
+  require_page_citation: true
+
+- id: Q080_EN_M8_DOC_PRICING
+  stage: M8
+  lang: en
+  intent: doc_search
+  role: analyst
+  question: "According to the 2025 Global Pricing Handbook PDF, what is the Japan regional margin guardrail or pricing policy?"
+  expected_tools: ["search_context"]
+  must_cite_docs: ["en/global_pricing_handbook_2025.pdf"]
+  required_facts: ["Japan"]
+  require_page_citation: true

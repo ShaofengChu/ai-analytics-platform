@@ -1,0 +1,242 @@
+{
+  "ten_turn_stability": {
+    "thread_id": "m8_10turn_3158a24e",
+    "turns_completed": 10,
+    "max_window_tokens": 3757,
+    "avg_first_5_tokens": 2778.2,
+    "avg_last_5_tokens": 3324.8,
+    "final_compaction_count": 7,
+    "stability_passed": true,
+    "turns": [
+      {
+        "turn": 1,
+        "lang": "ja",
+        "total_tokens": 1387,
+        "zone_tokens": {
+          "static_prefix": 347,
+          "semantic_and_memory": 441,
+          "evidence_and_sandbox": 560,
+          "conversation_and_task": 39
+        },
+        "compaction_count": 0,
+        "subagents_invoked": [
+          "realtime_subgraph"
+        ],
+        "confidence_level": "HIGH"
+      },
+      {
+        "turn": 2,
+        "lang": "en",
+        "total_tokens": 3085,
+        "zone_tokens": {
+          "static_prefix": 347,
+          "semantic_and_memory": 441,
+          "evidence_and_sandbox": 1828,
+          "conversation_and_task": 469
+        },
+        "compaction_count": 0,
+        "subagents_invoked": [
+          "realtime_subgraph",
+          "sql_subgraph",
+          "doc_subgraph"
+        ],
+        "confidence_level": "HIGH"
+      },
+      {
+        "turn": 3,
+        "lang": "ja",
+        "total_tokens": 2882,
+        "zone_tokens": {
+          "static_prefix": 347,
+          "semantic_and_memory": 441,
+          "evidence_and_sandbox": 1115,
+          "conversation_and_task": 979
+        },
+        "compaction_count": 0,
+        "subagents_invoked": [
+          "doc_subgraph"
+        ],
+        "confidence_level": "HIGH"
+      },
+      {
+        "turn": 4,
+        "lang": "en",
+        "total_tokens": 2780,
+        "zone_tokens": {
+          "static_prefix": 347,
+          "semantic_and_memory": 441,
+          "evidence_and_sandbox": 737,
+          "conversation_and_task": 1255
+        },
+        "compaction_count": 1,
+        "subagents_invoked": [
+          "doc_subgraph"
+        ],
+        "confidence_level": "HIGH"
+      },
+      {
+        "turn": 5,
+        "lang": "ja",
+        "total_tokens": 3757,
+        "zone_tokens": {
+          "static_prefix": 347,
+          "semantic_and_memory": 496,
+          "evidence_and_sandbox": 1800,
+          "conversation_and_task": 1114
+        },
+        "compaction_count": 2,
+        "subagents_invoked": [
+          "lineage_subgraph"
+        ],
+        "confidence_level": "HIGH"
+      },
+      {
+        "turn": 6,
+        "lang": "en",
+        "total_tokens": 3618,
+        "zone_tokens": {
+          "static_prefix": 347,
+          "semantic_and_memory": 495,
+          "evidence_and_sandbox": 1283,
+          "conversation_and_task": 1493
+        },
+        "compaction_count": 3,
+        "subagents_invoked": [
+          "lineage_subgraph"
+        ],
+        "confidence_level": "HIGH"
+      },
+      {
+        "turn": 7,
+        "lang": "ja",
+        "total_tokens": 3364,
+        "zone_tokens": {
+          "static_prefix": 347,
+          "semantic_and_memory": 441,
+          "evidence_and_sandbox": 930,
+          "conversation_and_task": 1646
+        },
+        "compaction_count": 4,
+        "subagents_invoked": [
+          "doc_subgraph"
+        ],
+        "confidence_level": "HIGH"
+      },
+      {
+        "turn": 8,
+        "lang": "en",
+        "total_tokens": 2985,
+        "zone_tokens": {
+          "static_prefix": 347,
+          "semantic_and_memory": 441,
+          "evidence_and_sandbox": 560,
+          "conversation_and_task": 1637
+        },
+        "compaction_count": 5,
+        "subagents_invoked": [
+          "realtime_subgraph"
+        ],
+        "confidence_level": "HIGH"
+      },
+      {
+        "turn": 9,
+        "lang": "ja",
+        "total_tokens": 3304,
+        "zone_tokens": {
+          "static_prefix": 347,
+          "semantic_and_memory": 470,
+          "evidence_and_sandbox": 893,
+          "conversation_and_task": 1594
+        },
+        "compaction_count": 6,
+        "subagents_invoked": [
+          "sql_subgraph"
+        ],
+        "confidence_level": "HIGH"
+      },
+      {
+        "turn": 10,
+        "lang": "en",
+        "total_tokens": 3353,
+        "zone_tokens": {
+          "static_prefix": 347,
+          "semantic_and_memory": 441,
+          "evidence_and_sandbox": 817,
+          "conversation_and_task": 1748
+        },
+        "compaction_count": 7,
+        "subagents_invoked": [
+          "doc_subgraph"
+        ],
+        "confidence_level": "HIGH"
+      }
+    ]
+  },
+  "m8_golden_run1": {
+    "run_batch_id": "ef82daf6",
+    "strategy_tag": "m8_multiagent_run1",
+    "total_questions": 10,
+    "pass_rate": 1.0,
+    "ja_pass_rate": 1.0,
+    "en_pass_rate": 1.0,
+    "avg_latency_ms": 532.4,
+    "total_tokens": 95179,
+    "cache_hit_rate": 0.960784,
+    "gemini_api_calls": 0,
+    "bq_queries_executed": 0
+  },
+  "m8_golden_run2": {
+    "run_batch_id": "5a89b882",
+    "strategy_tag": "m8_multiagent_run2",
+    "total_questions": 10,
+    "pass_rate": 1.0,
+    "ja_pass_rate": 1.0,
+    "en_pass_rate": 1.0,
+    "avg_latency_ms": 412.8,
+    "total_tokens": 95179,
+    "cache_hit_rate": 0.960784,
+    "gemini_api_calls": 0,
+    "bq_queries_executed": 0
+  },
+  "alert_attribution": {
+    "alert_found": true,
+    "alert_id": "ba681ac5-4006-e74d-0336-6f43e3fbe70b",
+    "dimension_key": "product_category=Women",
+    "tools_executed": [
+      "query_realtime_metrics",
+      "run_metric",
+      "search_context"
+    ],
+    "subagents_invoked": [
+      "realtime_subgraph",
+      "sql_subgraph",
+      "doc_subgraph"
+    ],
+    "has_pdf_citation": true,
+    "has_sql_citation": true,
+    "has_watermark_citation": true,
+    "confidence_level": "HIGH",
+    "verifier_passed": true,
+    "passed": true
+  },
+  "parquet_export": {
+    "export_dir": "C:/Develop/ai-analytics-platform/data/powerbi",
+    "eval_runs_count": 1556,
+    "milestones_covered": [
+      "M2",
+      "M3",
+      "M4",
+      "M5",
+      "M6",
+      "M7",
+      "M8"
+    ],
+    "total_bq_bytes_scanned": 744488960,
+    "bq_free_tier_usage_pct": 0.067711,
+    "files": {
+      "eval_runs.parquet": 92215,
+      "milestone_summary.parquet": 2669,
+      "quota_and_cache_summary.parquet": 1637
+    }
+  }
+}

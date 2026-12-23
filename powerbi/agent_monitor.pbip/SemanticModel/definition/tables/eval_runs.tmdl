@@ -1,0 +1,99 @@
+table eval_runs
+	description: "AI Analytics Agent evaluation run snapshots exported from PostgreSQL eval_runs as Parquet (M2->M8)."
+	annotation monitor_source = parquet
+
+	measure eval_pass_rate = AVERAGE(eval_runs[passed_int])
+		formatString: "0.00%"
+		description: "Overall evaluation pass rate across selected milestones."
+
+	measure ja_eval_pass_rate = CALCULATE(AVERAGE(eval_runs[passed_int]), eval_runs[lang] = "ja")
+		formatString: "0.00%"
+		description: "Japanese evaluation question pass rate."
+
+	measure en_eval_pass_rate = CALCULATE(AVERAGE(eval_runs[passed_int]), eval_runs[lang] = "en")
+		formatString: "0.00%"
+		description: "English evaluation question pass rate."
+
+	measure avg_faithfulness_score = AVERAGE(eval_runs[faithfulness_score])
+		formatString: "0.000"
+		description: "Average RAG and synthesis faithfulness score."
+
+	measure cache_hit_rate = AVERAGE(eval_runs[cache_hit_int])
+		formatString: "0.00%"
+		description: "Deterministic PostgreSQL cache hit ratio."
+
+	measure avg_latency_ms = AVERAGE(eval_runs[latency_ms])
+		formatString: "#,##0.0"
+		description: "Average end-to-end execution latency in milliseconds."
+
+	measure total_eval_tokens = SUM(eval_runs[total_tokens])
+		formatString: "#,##0"
+		description: "Total LLM tokens recorded across evaluation runs."
+
+	measure bq_query_free_tier_pct = DIVIDE(SUM(eval_runs[bq_bytes_scanned]), 1099511627776, 0)
+		formatString: "0.0000%"
+		description: "BigQuery query bytes scanned as share of 1 TiB/month Always-Free quota."
+
+	measure eval_run_count = COUNTROWS(eval_runs)
+		formatString: "#,##0"
+		description: "Total number of recorded evaluation question executions."
+
+	column run_id
+		dataType: string
+		isKey
+
+	column milestone
+		dataType: string
+
+	column milestone_order
+		dataType: int64
+
+	column strategy_tag
+		dataType: string
+
+	column question_id
+		dataType: string
+
+	column lang
+		dataType: string
+
+	column passed
+		dataType: boolean
+
+	column passed_int
+		dataType: int64
+
+	column faithfulness_score
+		dataType: double
+
+	column bq_bytes_scanned
+		dataType: int64
+
+	column bq_mb_scanned
+		dataType: double
+
+	column cache_hit
+		dataType: boolean
+
+	column cache_hit_int
+		dataType: int64
+
+	column total_tokens
+		dataType: int64
+
+	column latency_ms
+		dataType: int64
+
+	column langfuse_trace_id
+		dataType: string
+
+	column created_at
+		dataType: dateTime
+
+	partition eval_runs = m
+		mode: import
+		source =
+			let
+				Source = Parquet.Document(File.Contents("data/powerbi/eval_runs.parquet"))
+			in
+				Source

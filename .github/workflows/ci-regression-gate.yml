@@ -1,0 +1,129 @@
+name: AI Analytics Platform CI Regression Gate
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+    branches: ["main", "master"]
+  workflow_dispatch:
+
+jobs:
+  static-and-governance-gate:
+    name: Red-Lines, Compose, dbt & 3-Way Linter
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv & Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Sync dependencies
+        run: uv sync --frozen
+
+      - name: Architecture red-line & zero hardcoded BQ table scan
+        run: |
+          uv run python - <<'PY'
+          import re, sys
+          from pathlib import Path
+
+          forbidden = [
+              (re.compile(r"tabledata\.insertAll", re.IGNORECASE), "Legacy BigQuery Streaming Insert"),
+              (re.compile(r"\binsert_rows_json\b", re.IGNORECASE), "Legacy BigQuery insert_rows_json"),
+              (re.compile(r"\bjieba\b", re.IGNORECASE), "Forbidden Chinese tokenizer"),
+              (re.compile(r"\bollama\b", re.IGNORECASE), "Local LLM runtime"),
+              (re.compile(r"\bsqlite\b", re.IGNORECASE), "Toy database"),
+          ]
+          hardcoded_bq = re.compile(
+              r"(ai_analytics_marts\.|mart_order_items|mart_daily_category_kpis|dim_products|dim_users|thelook_ecommerce)",
+              re.IGNORECASE,
+          )
+          errors = []
+          for folder in ("agent", "context_engine", "eval", "app"):
+              root = Path(folder)
+              if not root.exists():
+                  continue
+              for p in root.rglob("*.py"):
+                  txt = p.read_text(encoding="utf-8", errors="ignore")
+                  for pat, label in forbidden:
+                      if pat.search(txt):
+                          errors.append(f"Forbidden '{label}' in {p}")
+                  if folder in ("agent", "app") and hardcoded_bq.search(txt):
+                      errors.append(f"Hardcoded BQ table in {p}")
+          if errors:
+              print("\n".join(errors))
+              sys.exit(1)
+          print("Red-line scan passed cleanly.")
+          PY
+
+      - name: Validate Docker Compose profiles
+        run: |
+          for p in core streaming observability observability-lite mcp graph catalog lakehouse; do
+            docker compose --profile "$p" config -q
+          done
+
+      - name: Validate Power BI PBIP/TMDL files
+        run: |
+          uv run python - <<'PY'
+          import json
+          from pathlib import Path
+          for pbip in ("business_dashboard.pbip", "agent_monitor.pbip"):
+              base = Path("powerbi") / pbip
+              assert (base / pbip).exists(), f"Missing {base / pbip}"
+              assert (base / "SemanticModel" / "definition.pbism").exists()
+              assert (base / "SemanticModel" / "definition" / "model.tmdl").exists()
+              assert (base / "Report" / "definition.pbir").exists()
+              json.loads((base / "Report" / "report.json").read_text(encoding="utf-8"))
+          print("Dual Power BI PBIP validation passed.")
+          PY
+
+  unit-and-ui-regression:
+    name: Deterministic Unit & Verifier Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv & Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Sync dependencies
+        run: uv sync --frozen
+
+      - name: Run unit tests (subgraphs, verifier, guards, assembler, sandbox)
+        run: |
+          uv run pytest tests/test_m8_multiagent_verifier_om_dashboards.py -k "subgraph or verifier_magnitude or ci_workflow or red_lines or powerbi_pbip"
+
+  live-eval-gate:
+    name: Live Infrastructure Eval Gate
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ai_analytics
+          POSTGRES_PASSWORD: ai_analytics_dev
+          POSTGRES_DB: ai_analytics
+        ports:
+          - 5432:5432
+      qdrant:
+        image: qdrant/qdrant:v1.13.6
+        ports:
+          - 6333:6333
+      neo4j:
+        image: neo4j:5.26-community
+        env:
+          NEO4J_AUTH: neo4j/ai_analytics_neo4j
+        ports:
+          - 7474:7474
+          - 7687:7687
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - run: uv run pytest tests/test_m1_foundation.py -k "compose or red_lines"

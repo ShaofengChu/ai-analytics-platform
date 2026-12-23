@@ -1,0 +1,21 @@
+{
+  "name": "BusinessDashboard",
+  "sections": [
+    {
+      "name": "ExecutiveOverview",
+      "displayName": "Certified E-Commerce KPIs",
+      "visualContainers": [
+        {
+          "name": "kpi_cards",
+          "visualType": "card",
+          "projections": ["mart_order_items.gmv", "mart_order_items.net_revenue", "mart_order_items.return_rate", "mart_order_items.gross_margin"]
+        },
+        {
+          "name": "category_trend",
+          "visualType": "lineClusteredColumnComboChart",
+          "projections": ["mart_daily_category_kpis.metric_date", "mart_daily_category_kpis.product_category", "mart_daily_category_kpis.net_revenue_usd", "mart_daily_category_kpis.return_rate"]
+        }
+      ]
+    }
+  ]
+}

@@ -339,7 +339,7 @@ services:
       - ai-analytics-net
 
   openmetadata-server:
-    image: docker.getopenmetadata.org/openmetadata/server:1.6.4
+    image: openmetadata/server:1.6.4
     container_name: ai_platform_om_server
     profiles: ["catalog"]
     restart: unless-stopped
@@ -357,10 +357,24 @@ services:
       DB_PORT: "3306"
       DB_USER: "openmetadata_user"
       DB_USER_PASSWORD: "${OM_MYSQL_PASSWORD:-openmetadata_password}"
+      DB_PARAMS: "allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC"
       OM_DATABASE: "openmetadata_db"
+      SEARCH_TYPE: "opensearch"
       ELASTICSEARCH_HOST: "openmetadata-opensearch"
       ELASTICSEARCH_PORT: "9200"
       ELASTICSEARCH_SCHEME: "http"
+      AUTHORIZER_ENABLE_SECURE_SOCKET_CONNECTION: "false"
+    command: ["-c", "./bootstrap/openmetadata-ops.sh migrate && exec /openmetadata-start.sh"]
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8585 && printf \"GET /api/v1/system/version HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && grep -q \"200\" <&3'",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 24
+      start_period: 90s
     networks:
       - ai-analytics-net
 

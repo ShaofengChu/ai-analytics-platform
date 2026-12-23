@@ -354,7 +354,7 @@ def run_eval(
     langfuse_traces_created = 0
 
     wf: Optional[AnalyticsWorkflow] = None
-    if any(str(it.get("stage", "")).upper() in ("M4", "M7") for it in items):
+    if any(str(it.get("stage", "")).upper() in ("M4", "M7", "M8") for it in items):
         services = AgentServices(
             cache=cache,
             observability=obs,
@@ -389,7 +389,7 @@ def run_eval(
         trace_id: Optional[str] = None
         chosen_tool = ""
 
-        if item_stage in ("M4", "M7") and wf is not None:
+        if item_stage in ("M4", "M7", "M8") and wf is not None:
             state = wf.invoke(
                 question=question,
                 role=role,
@@ -397,7 +397,7 @@ def run_eval(
                 thread_id=f"eval_{run_batch_id}_{q_id}",
                 enable_memory=enable_memory,
                 enable_verified_few_shot=enable_verified_few_shot,
-                enable_lineage_graph=(enable_lineage_graph if item_stage == "M7" else False),
+                enable_lineage_graph=(enable_lineage_graph if item_stage in ("M7", "M8") else False),
                 retrieval_strategy=resolved_doc_strategy,
                 trace_name=f"eval_{db_milestone}_{q_id}",
                 stage_tag=db_milestone,
@@ -475,7 +475,33 @@ def run_eval(
                 doc_pass_flags.append(bool(doc_recall == 1.0 and fact_hit_rate >= 0.75))
 
             citations = state.get("citations") or []
-            if item_stage == "M7":
+            if item_stage == "M8":
+                ver = state.get("verification_report") or {}
+                ver_ok = bool(ver.get("passed", False))
+                subagents = state.get("subagents_invoked") or []
+                sql_ok = (not it.get("require_sql")) or any(
+                    c.get("type") in ("metricflow_sql", "safe_sql") and c.get("sql") for c in citations
+                )
+                win_ok = (not it.get("require_window_time")) or any(
+                    c.get("type") == "realtime" and c.get("reference_watermark_utc") for c in citations
+                )
+                page_ok = (not it.get("require_page_citation")) or has_page_cite
+                passed = (
+                    tool_recall == 1.0
+                    and doc_recall == 1.0
+                    and fact_hit_rate >= 0.75
+                    and sql_ok
+                    and win_ok
+                    and page_ok
+                    and ver_ok
+                    and len(subagents) >= 1
+                )
+                detail_msg = (
+                    f"tools={exec_tools} (rec={tool_recall:.2f}), subagents={subagents}, "
+                    f"docs_rec={doc_recall:.2f}, facts={fact_hits}/{len(req_facts)}, "
+                    f"verifier_ok={ver_ok} ({ver.get('confidence_level')})"
+                )
+            elif item_stage == "M7":
                 ans_lower = str(state.get("final_answer") or "").lower()
                 ans_hits = sum(1 for f in req_facts if f.lower() in ans_lower)
                 ans_fact_rate = (ans_hits / len(req_facts)) if req_facts else 1.0
