@@ -11,16 +11,24 @@ class AnalyticsAgentState(TypedDict, total=False):
     # Inputs
     question: str
     role: str
+    user_id: str
     lang: str
     thread_id: str
+    enable_memory: bool
+    enable_verified_few_shot: bool
     conversation_history: list[dict[str, Any]]
+    compacted_summary: str
+    compaction_count: int
     user_memory: list[str]
     verified_queries: list[str]
+    recalled_user_memories: list[dict[str, Any]]
+    recalled_verified_queries: list[dict[str, Any]]
 
     # Router outputs
     intent: str
     router_rationale: str
     tool_plan: list[dict[str, Any]]
+    verified_fast_path_hit: bool
 
     # Tool execution outputs
     tool_calls_executed: list[str]
@@ -31,6 +39,9 @@ class AnalyticsAgentState(TypedDict, total=False):
     sandbox_results: list[dict[str, Any]]
     last_table_ref: Optional[str]
     tool_errors: list[str]
+    sql_attempts: int
+    sql_repair_count: int
+    sql_first_pass_success: Optional[bool]
 
     # Context assembler outputs
     assembled_system_prefix: str

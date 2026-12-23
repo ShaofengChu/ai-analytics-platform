@@ -3,8 +3,9 @@
         dbt-debug dbt-parse dbt-compile dbt-build dbt-build-full dbt-test dbt-snapshot \
         mf-validate mf-list \
         init-topics submit-flink produce-anomaly run-bq-sink \
-        test-m1 test-m1-5 test-m2 test-m3 test-m4 verify-m1 verify-m1-5 verify-m2 verify-m3 verify-m4 \
-        rag-sync rag-sync-live eval eval-m3 eval-m4 ui
+        test-m1 test-m1-5 test-m2 test-m3 test-m4 test-m5 \
+        verify-m1 verify-m1-5 verify-m2 verify-m3 verify-m4 verify-m5 \
+        rag-sync rag-sync-live seed-verified-queries lint-context eval eval-m3 eval-m4 eval-m5 ui
 
 -include .env
 export
@@ -112,6 +113,9 @@ test-m3:
 test-m4:
 	$(PYTEST) tests/test_m4_langgraph_sandbox.py
 
+test-m5:
+	$(PYTEST) tests/test_m5_memory_verified_lint.py
+
 verify-m1: up-core dbt-debug dbt-build dbt-build test-m1
 
 verify-m1-5: up-core up-stream init-topics submit-flink produce-anomaly run-bq-sink dbt-build test-m1-5
@@ -138,6 +142,18 @@ verify-m3: up-core up-obs rag-sync rag-sync eval-m3 eval-m3 test-m3
 
 verify-m4: up-core up-obs up-stream rag-sync eval-m4 eval-m4 test-m4
 
-# --- Forward-Compatible Stubs (M5+) ---
+# --- M5 Persistent Memory, Verified Queries & Metric Definition Linter ---
+seed-verified-queries:
+	uv run --env-file .env python -m agent.memory --seed eval/verified_queries_seed_m5.yaml
+
+lint-context:
+	uv run --env-file .env python context_engine/lint_context.py
+
+eval-m5:
+	uv run --env-file .env python eval/benchmark_m5.py
+
+verify-m5: up-core up-obs seed-verified-queries lint-context eval-m5 test-m5
+
+# --- Forward-Compatible Stubs (M6+) ---
 ui:
 	@echo "ui will be implemented in M8 (Streamlit JA/EN Dashboard)"

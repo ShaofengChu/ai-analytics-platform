@@ -16,7 +16,9 @@ from psycopg_pool import ConnectionPool
 
 from agent.graph.nodes import (
     AgentServices,
+    make_compact_memory_node,
     make_context_assembler_node,
+    make_memory_loader_node,
     make_router_node,
     make_synthesis_node,
     make_tool_execution_node,
@@ -27,7 +29,9 @@ load_dotenv()
 
 
 def _build_postgres_uri() -> str:
-    host = os.getenv("POSTGRES_HOST", "localhost")
+    host = os.getenv("POSTGRES_HOST", "127.0.0.1")
+    if host == "localhost":
+        host = "127.0.0.1"
     port = os.getenv("POSTGRES_PORT", "5432")
     user = os.getenv("POSTGRES_USER", "ai_analytics")
     password = os.getenv("POSTGRES_PASSWORD", "ai_analytics_dev")
@@ -63,12 +67,15 @@ class AnalyticsWorkflow:
             self.checkpointer.setup()
 
         builder = StateGraph(AnalyticsAgentState)
+        builder.add_node("memory_loader", make_memory_loader_node(self.services))
         builder.add_node("router", make_router_node(self.services))
         builder.add_node("tool_execution", make_tool_execution_node(self.services))
         builder.add_node("context_assembler", make_context_assembler_node(self.services))
         builder.add_node("synthesis", make_synthesis_node(self.services))
+        builder.add_node("compact_memory", make_compact_memory_node(self.services))
 
-        builder.set_entry_point("router")
+        builder.set_entry_point("memory_loader")
+        builder.add_edge("memory_loader", "router")
         builder.add_conditional_edges(
             "router",
             _route_after_router,
@@ -79,50 +86,93 @@ class AnalyticsWorkflow:
         )
         builder.add_edge("tool_execution", "context_assembler")
         builder.add_edge("context_assembler", "synthesis")
-        builder.add_edge("synthesis", END)
+        builder.add_edge("synthesis", "compact_memory")
+        builder.add_edge("compact_memory", END)
 
         self.graph = builder.compile(checkpointer=self.checkpointer)
+
+    def get_thread_state(self, thread_id: str) -> dict[str, Any]:
+        """Read persisted LangGraph state for a thread directly from PostgresSaver."""
+        config = {"configurable": {"thread_id": thread_id}}
+        snapshot = self.graph.get_state(config)
+        return dict(snapshot.values) if snapshot and snapshot.values else {}
 
     def invoke(
         self,
         question: str,
         role: str = "analyst",
+        user_id: Optional[str] = None,
         lang: Optional[str] = None,
         thread_id: Optional[str] = None,
         conversation_history: Optional[list[dict[str, Any]]] = None,
         user_memory: Optional[list[str]] = None,
         verified_queries: Optional[list[str]] = None,
+        enable_memory: bool = True,
+        enable_verified_few_shot: bool = True,
         trace_name: str = "langgraph_analytics_agent",
+        stage_tag: str = "M5",
     ) -> dict[str, Any]:
         resolved_thread = thread_id or f"thread_{uuid.uuid4().hex[:12]}"
+        resolved_user_id = (user_id or f"agent-{role}").strip()
+        config = {"configurable": {"thread_id": resolved_thread}}
+
+        # Hydrate persisted multi-turn state from PostgresSaver when continuing a thread
+        prior_values: dict[str, Any] = {}
+        try:
+            snap = self.graph.get_state(config)
+            if snap and snap.values:
+                prior_values = dict(snap.values)
+        except Exception:
+            prior_values = {}
+
+        effective_history = (
+            list(conversation_history)
+            if conversation_history is not None
+            else list(prior_values.get("conversation_history") or [])
+        )
+        effective_summary = str(prior_values.get("compacted_summary") or "")
+        effective_compaction_count = int(prior_values.get("compaction_count") or 0)
+        effective_last_ref = prior_values.get("last_table_ref")
+
         initial_state: AnalyticsAgentState = {
             "question": question,
             "role": role,
+            "user_id": resolved_user_id,
             "lang": lang or "",
             "thread_id": resolved_thread,
-            "conversation_history": list(conversation_history or []),
+            "enable_memory": bool(enable_memory),
+            "enable_verified_few_shot": bool(enable_verified_few_shot),
+            "conversation_history": effective_history,
+            "compacted_summary": effective_summary,
+            "compaction_count": effective_compaction_count,
             "user_memory": list(user_memory or []),
             "verified_queries": list(verified_queries or []),
+            "recalled_user_memories": [],
+            "recalled_verified_queries": [],
+            "verified_fast_path_hit": False,
             "tool_calls_executed": [],
             "metric_results": [],
             "realtime_results": [],
             "rag_results": [],
             "sql_results": [],
             "sandbox_results": [],
+            "last_table_ref": effective_last_ref,
             "tool_errors": [],
+            "sql_attempts": 0,
+            "sql_repair_count": 0,
+            "sql_first_pass_success": None,
             "citations": [],
             "total_tokens": 0,
             "cache_all_hit": True,
             "bq_bytes_billed": 0,
         }
-        config = {"configurable": {"thread_id": resolved_thread}}
 
         with self.services.observability.trace_span(
             name=trace_name,
-            input={"question": question, "role": role, "thread_id": resolved_thread},
-            metadata={"stage": "M4", "thread_id": resolved_thread},
-            user_id=f"agent-{role}",
-            tags=["M4", "langgraph", role],
+            input={"question": question, "role": role, "user_id": resolved_user_id, "thread_id": resolved_thread},
+            metadata={"stage": stage_tag, "thread_id": resolved_thread},
+            user_id=resolved_user_id,
+            tags=[stage_tag, "langgraph", role],
         ) as root_span:
             trace_id = self.services.observability.get_current_trace_id()
             initial_state["langfuse_trace_id"] = trace_id
@@ -133,12 +183,15 @@ class AnalyticsWorkflow:
                     output={
                         "intent": final_state.get("intent"),
                         "tool_calls_executed": final_state.get("tool_calls_executed"),
+                        "verified_fast_path_hit": final_state.get("verified_fast_path_hit"),
                         "answer_preview": str(final_state.get("final_answer", ""))[:500],
                     },
                     metadata={
                         "cache_all_hit": final_state.get("cache_all_hit"),
                         "total_tokens": final_state.get("total_tokens"),
                         "bq_bytes_billed": final_state.get("bq_bytes_billed"),
+                        "compaction_count": final_state.get("compaction_count"),
+                        "sql_first_pass_success": final_state.get("sql_first_pass_success"),
                     },
                 )
         return dict(final_state)

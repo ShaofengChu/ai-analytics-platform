@@ -33,8 +33,8 @@ class ObservabilityManager:
             host
             or os.getenv("LANGFUSE_BASE_URL")
             or os.getenv("LANGFUSE_HOST")
-            or "http://localhost:3000"
-        ).rstrip("/")
+            or "http://127.0.0.1:3000"
+        ).rstrip("/").replace("://localhost:", "://127.0.0.1:")
         self.enabled = bool(enabled and self.public_key and self.secret_key)
         self._client: Optional[Langfuse] = None
 

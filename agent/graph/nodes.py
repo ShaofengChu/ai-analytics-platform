@@ -14,18 +14,29 @@ from typing import Any, Optional
 
 from agent.cache import PostgresExecutionCache
 from agent.graph.state import AnalyticsAgentState
-from agent.guards import CertifiedCatalog, SafeBigQueryExecutor
+from agent.guards import (
+    CertifiedCatalog,
+    QueryCostLimitExceededError,
+    RoleAccessDeniedError,
+    SafeBigQueryExecutor,
+)
 from agent.llm import GeminiGateway
+from agent.memory import MemoryService
 from agent.observability import ObservabilityManager
 from agent.realtime import RealtimeMetricsService
 from agent.sandbox import SPILL_ROW_THRESHOLD, DuckDBSandbox, SandboxSecurityError
 from agent.semantic import MetricFlowService
-from context_engine.assembler import ContextAssembler
+from context_engine.assembler import ContextAssembler, estimate_tokens
 from context_engine.retrieval.qdrant_hybrid import QdrantHybridRetriever
 
 logger = logging.getLogger(__name__)
 
 _JA_RE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]")
+_FACT_TOKEN_RE = re.compile(r"(?:[A-Z]{2,}-[A-Z0-9-]+|\b\d{4}\b|\b\d+(?:\.\d+)?%?\b)")
+_COMPACT_SYSTEM_PROMPT = """You are a concise bilingual (JA/EN) conversation memory compactor.
+Merge the previous summary (if any) and older dialogue turns into a compact bullet-point summary.
+Preserve ONLY verified facts: metrics, dates, categories, SKUs, confirmed definitions, user preferences, and any DuckDB sandbox handle (`sbx_...`).
+Do not invent facts. Keep it under 220 words."""
 
 _ROUTER_SYSTEM_PROMPT = """You are the planning router for an enterprise JA/EN AI Data Analytics Agent.
 Analyze the user's question and output STRICT JSON only (no markdown fences) selecting ALL tools needed to answer thoroughly:
@@ -122,12 +133,84 @@ def _normalize_where_args(raw_where: Any) -> Optional[list[str]]:
     return out or None
 
 
+def _normalize_order_by_args(raw_order_by: Any) -> Optional[list[str]]:
+    if not raw_order_by:
+        return None
+    items = raw_order_by if isinstance(raw_order_by, (list, tuple)) else [raw_order_by]
+    out: list[str] = []
+    for item in items:
+        if isinstance(item, str) and item.strip():
+            out.append(item.strip())
+        elif isinstance(item, dict):
+            keys_low = {str(k).lower(): k for k in item}
+            name_key = next(
+                (keys_low[k] for k in ("metric", "field", "column", "dimension", "name", "by") if k in keys_low),
+                None,
+            )
+            dir_key = next((keys_low[k] for k in ("direction", "order", "dir", "sort") if k in keys_low), None)
+            if name_key and item[name_key]:
+                name = str(item[name_key]).strip()
+                direction = str(item[dir_key]).strip().lower() if dir_key and item[dir_key] else "asc"
+                if direction.startswith("desc") and not name.startswith("-"):
+                    out.append(f"-{name}")
+                else:
+                    out.append(name)
+    return out or None
+
+
 def _build_certified_table_prompt(certified_tables: list[dict[str, Any]]) -> str:
     lines = ["Certified BigQuery Tables (use exact relation_name for run_safe_sql):"]
     for t in sorted(certified_tables, key=lambda x: x.get("model_name", "")):
         cols = [f"{c['name']}({c.get('data_type', '')})" for c in (t.get("columns") or [])[:18]]
         lines.append(f"- {t['model_name']} -> {t['relation_name']} | cols: {', '.join(cols)}")
     return "\n".join(lines)
+
+
+def _normalize_question_for_match(text: str) -> str:
+    s = re.sub(r"\s+", " ", (text or "").strip().lower())
+    return s.rstrip("。.!?！？")
+
+
+def _is_high_confidence_verified_match(question: str, candidate: dict[str, Any]) -> bool:
+    """Return True only when a recalled verified query is a high-confidence match."""
+    plan = candidate.get("tool_plan") or []
+    if not plan:
+        return False
+    cand_q = str(candidate.get("question") or "")
+    if _normalize_question_for_match(question) == _normalize_question_for_match(cand_q):
+        return True
+    dense_sim = float(candidate.get("dense_similarity") or 0.0)
+    if dense_sim >= 0.96:
+        q_tokens = set(_FACT_TOKEN_RE.findall(question))
+        c_tokens = set(_FACT_TOKEN_RE.findall(cand_q))
+        if q_tokens == c_tokens:
+            return True
+    return False
+
+
+def _format_verified_few_shot_block(recalled: list[dict[str, Any]]) -> str:
+    if not recalled:
+        return ""
+    lines = ["Verified Golden Query Examples (reuse exact patterns when relevant):"]
+    for idx, r in enumerate(recalled, start=1):
+        metrics = ", ".join(r.get("metrics_used") or []) or "sql"
+        sql_one = " ".join(str(r.get("canonical_sql") or "").split())[:260]
+        lines.append(
+            f"{idx}. [{r.get('lang')}/{r.get('intent_type')} | sim={float(r.get('dense_similarity', 0)):.2f}] "
+            f"Q: {r.get('question')} | Metrics: {metrics} | SQL: {sql_one}"
+        )
+    return "\n".join(lines)
+
+
+def _split_history_by_user_turns(
+    history: list[dict[str, Any]],
+    max_recent_user_turns: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    user_indices = [i for i, t in enumerate(history) if str(t.get("role", "")).lower() == "user"]
+    if len(user_indices) <= max_recent_user_turns:
+        return [], list(history)
+    cutoff_idx = user_indices[-max_recent_user_turns]
+    return list(history[:cutoff_idx]), list(history[cutoff_idx:])
 
 
 @dataclass
@@ -144,6 +227,9 @@ class AgentServices:
     llm: Optional[GeminiGateway] = None
     sandbox: Optional[DuckDBSandbox] = None
     assembler: Optional[ContextAssembler] = None
+    memory: Optional[MemoryService] = None
+    max_recent_turns: int = 3
+    compaction_token_threshold: int = 1800
 
     def __post_init__(self) -> None:
         if self.catalog is None:
@@ -166,6 +252,71 @@ class AgentServices:
             self.sandbox = DuckDBSandbox()
         if self.assembler is None:
             self.assembler = ContextAssembler()
+        if self.memory is None:
+            self.memory = MemoryService(
+                catalog=self.catalog,
+                gateway=self.llm,
+                observability=self.observability,
+            )
+
+
+def make_memory_loader_node(services: AgentServices):
+    def memory_loader_node(state: AnalyticsAgentState) -> dict[str, Any]:
+        question = state["question"]
+        role = (state.get("role") or "analyst").strip().lower()
+        user_id = (state.get("user_id") or f"agent-{role}").strip()
+        lang = _detect_lang(question, state.get("lang"))
+        enable_memory = bool(state.get("enable_memory", True))
+        enable_vqr = bool(state.get("enable_verified_few_shot", True))
+        cache_all_hit = bool(state.get("cache_all_hit", True))
+
+        existing_memories = list(state.get("user_memory") or [])
+        recalled_mem_dicts: list[dict[str, Any]] = []
+        merged_memories = list(existing_memories)
+
+        existing_vqr = list(state.get("verified_queries") or [])
+        recalled_vqr_dicts: list[dict[str, Any]] = []
+        merged_vqr = list(existing_vqr)
+
+        if services.memory is not None:
+            if enable_memory:
+                try:
+                    mem_records = services.memory.get_user_memories(user_id=user_id, limit=20)
+                    recalled_mem_dicts = [m.to_dict() for m in mem_records]
+                    for line in services.memory.format_user_memories_for_prompt(mem_records):
+                        if line not in merged_memories:
+                            merged_memories.append(line)
+                except Exception as exc:
+                    logger.warning("Failed to load user_memory for '%s': %s", user_id, exc)
+
+            if enable_vqr:
+                try:
+                    vqr_res = services.memory.recall_verified_queries(
+                        question=question,
+                        role=role,
+                        top_k=3,
+                        min_similarity=0.55,
+                    )
+                    cache_all_hit = cache_all_hit and bool(vqr_res.embed_cache_hit)
+                    recalled_vqr_dicts = [r.to_dict() for r in vqr_res.records]
+                    for line in services.memory.format_verified_queries_for_prompt(vqr_res.records):
+                        if line not in merged_vqr:
+                            merged_vqr.append(line)
+                except Exception as exc:
+                    logger.warning("Failed to recall verified_queries: %s", exc)
+
+        return {
+            "lang": lang,
+            "role": role,
+            "user_id": user_id,
+            "user_memory": merged_memories,
+            "recalled_user_memories": recalled_mem_dicts,
+            "verified_queries": merged_vqr,
+            "recalled_verified_queries": recalled_vqr_dicts,
+            "cache_all_hit": cache_all_hit,
+        }
+
+    return memory_loader_node
 
 
 def make_router_node(services: AgentServices):
@@ -173,28 +324,78 @@ def make_router_node(services: AgentServices):
         question = state["question"]
         role = (state.get("role") or "analyst").strip().lower()
         lang = _detect_lang(question, state.get("lang"))
+        enable_vqr = bool(state.get("enable_verified_few_shot", True))
+        recalled_vqr = list(state.get("recalled_verified_queries") or [])
+
+        # High-confidence verified golden query fast-path (skips router LLM call, 0 extra tokens)
+        if enable_vqr and recalled_vqr:
+            top_cand = recalled_vqr[0]
+            if _is_high_confidence_verified_match(question, top_cand):
+                cloned_plan: list[dict[str, Any]] = []
+                sql_attached = False
+                for step in top_cand.get("tool_plan") or []:
+                    if not isinstance(step, dict) or not step.get("tool"):
+                        continue
+                    t_name = str(step["tool"]).strip()
+                    t_args = dict(step.get("args") or {})
+                    if not sql_attached and t_name in ("run_metric", "run_safe_sql") and top_cand.get("canonical_sql"):
+                        t_args["_verified_sql"] = str(top_cand["canonical_sql"])
+                        t_args["_verified_query_id"] = str(top_cand.get("query_id") or "")
+                        sql_attached = True
+                    cloned_plan.append({"tool": t_name, "args": t_args})
+
+                return {
+                    "lang": lang,
+                    "role": role,
+                    "intent": str(top_cand.get("intent_type") or "hybrid_attribution"),
+                    "router_rationale": f"Verified golden query fast-path (id={top_cand.get('query_id')}, sim={top_cand.get('dense_similarity')})",
+                    "tool_plan": cloned_plan,
+                    "verified_fast_path_hit": True,
+                    "total_tokens": int(state.get("total_tokens") or 0),
+                    "cache_all_hit": bool(state.get("cache_all_hit", True)),
+                }
 
         certified_tables = services.catalog.list_certified_assets(role=role)  # type: ignore[union-attr]
         semantic_summary = services.mf_service.get_catalog_summary_for_prompt()  # type: ignore[union-attr]
         tables_prompt = _build_certified_table_prompt(certified_tables)
+        few_shot_block = _format_verified_few_shot_block(recalled_vqr) if enable_vqr else ""
+
+        memory_hint = ""
+        user_mem = state.get("user_memory") or []
+        if user_mem:
+            memory_hint = "\nUser Memory:\n" + "\n".join(f"- {m}" for m in user_mem) + "\n"
 
         history_hint = ""
+        compacted_summary = str(state.get("compacted_summary") or "").strip()
+        if compacted_summary:
+            history_hint += f"\nCompacted Session Summary:\n{compacted_summary}\n"
         hist = state.get("conversation_history") or []
         if hist:
             last = hist[-1]
-            history_hint = f"\nPrevious turn context: {str(last.get('content', ''))[:200]}\n"
+            history_hint += f"\nPrevious turn context: {str(last.get('content', ''))[:200]}\n"
 
-        prompt = (
-            f"{semantic_summary}\n\n"
-            f"{tables_prompt}\n"
-            f"{history_hint}\n"
-            f"Caller role: {role}\n"
-            f"User question ({lang}): {question}"
-        )
+        if not few_shot_block and not memory_hint and not compacted_summary:
+            prompt = (
+                f"{semantic_summary}\n\n"
+                f"{tables_prompt}\n"
+                f"{history_hint}\n"
+                f"Caller role: {role}\n"
+                f"User question ({lang}): {question}"
+            )
+        else:
+            prompt_parts = [semantic_summary, tables_prompt]
+            if few_shot_block:
+                prompt_parts.append(few_shot_block)
+            if memory_hint:
+                prompt_parts.append(memory_hint.strip())
+            if history_hint:
+                prompt_parts.append(history_hint.strip())
+            prompt_parts.append(f"Caller role: {role}\nUser question ({lang}): {question}")
+            prompt = "\n\n".join(prompt_parts)
 
         with services.observability.tool_span(
             name="langgraph_node_router",
-            input={"question": question, "role": role, "lang": lang},
+            input={"question": question, "role": role, "lang": lang, "few_shot_count": len(recalled_vqr)},
         ) as span:
             resp = services.llm.generate(  # type: ignore[union-attr]
                 prompt=prompt,
@@ -227,6 +428,7 @@ def make_router_node(services: AgentServices):
             "intent": intent,
             "router_rationale": rationale,
             "tool_plan": tool_plan,
+            "verified_fast_path_hit": False,
             "total_tokens": int(state.get("total_tokens") or 0) + resp.total_tokens,
             "cache_all_hit": bool(state.get("cache_all_hit", True)) and resp.cache_hit,
         }
@@ -254,6 +456,11 @@ def make_tool_execution_node(services: AgentServices):
         cache_all_hit = bool(state.get("cache_all_hit", True))
         bq_bytes = int(state.get("bq_bytes_billed") or 0)
         last_table_ref: Optional[str] = state.get("last_table_ref")
+        sql_attempts = 0
+        sql_repair_count = 0
+        sql_any_first_pass_failed = False
+        recalled_vqr = list(state.get("recalled_verified_queries") or [])
+        few_shot_repair_hint = _format_verified_few_shot_block(recalled_vqr)
 
         with services.observability.tool_span(
             name="langgraph_node_tool_execution",
@@ -286,7 +493,47 @@ def make_tool_execution_node(services: AgentServices):
                         )
 
                     elif tool_name == "run_metric":
+                        sql_attempts += 1
+                        verified_sql = str(args.pop("_verified_sql", "") or "").strip()
+                        args.pop("_verified_query_id", None)
                         norm_where = _normalize_where_args(args.get("where"))
+
+                        if verified_sql:
+                            exec_res = services.executor.execute_sql(  # type: ignore[union-attr]
+                                sql=verified_sql,
+                                role=role,
+                                allow_time_spine=True,
+                                cache_namespace="metricflow_query",
+                            )
+                            clean_cols = [c.lower() for c in exec_res.columns]
+                            clean_rows = [{k.lower(): v for k, v in r.items()} for r in exec_res.rows]
+                            metric_results.append(
+                                {
+                                    "metrics": list(args.get("metrics") or []),
+                                    "group_by": list(args.get("group_by") or []),
+                                    "where": list(norm_where or []),
+                                    "columns": clean_cols,
+                                    "rows": clean_rows,
+                                    "row_count": len(clean_rows),
+                                    "compiled_sql": verified_sql,
+                                    "bytes_processed_estimate": exec_res.bytes_processed_estimate,
+                                    "bytes_billed": exec_res.bytes_billed,
+                                    "cache_hit": exec_res.cache_hit,
+                                    "cloud_executed": exec_res.cloud_executed,
+                                }
+                            )
+                            executed.append("run_metric")
+                            bq_bytes += exec_res.bytes_billed
+                            cache_all_hit = cache_all_hit and exec_res.cache_hit
+                            citations.append(
+                                {
+                                    "type": "metricflow_sql",
+                                    "metrics": list(args.get("metrics") or []),
+                                    "sql": verified_sql,
+                                }
+                            )
+                            continue
+
                         try:
                             mf_res = services.mf_service.run_metric(  # type: ignore[union-attr]
                                 metrics=args.get("metrics") or [],
@@ -294,14 +541,17 @@ def make_tool_execution_node(services: AgentServices):
                                 where=norm_where,
                                 start_time=args.get("start_time"),
                                 end_time=args.get("end_time"),
-                                order_by=args.get("order_by") or None,
+                                order_by=_normalize_order_by_args(args.get("order_by")),
                                 limit=args.get("limit"),
                                 role=role,
                             )
                         except Exception as first_err:
+                            sql_any_first_pass_failed = True
+                            sql_repair_count += 1
                             clean_err = re.sub(r"Job ID:\s*[A-Za-z0-9_-]+", "Job ID: <redacted>", str(first_err))
                             repair_prompt = (
                                 f"{services.mf_service.get_catalog_summary_for_prompt()}\n\n"  # type: ignore[union-attr]
+                                f"{few_shot_repair_hint}\n\n"
                                 f"Question: {question}\n"
                                 f"MetricFlow error: {clean_err}\n"
                                 f"Failed args: {json.dumps(args, ensure_ascii=False)}\n"
@@ -323,7 +573,7 @@ def make_tool_execution_node(services: AgentServices):
                                 where=_normalize_where_args(fixed_args.get("where")),
                                 start_time=fixed_args.get("start_time"),
                                 end_time=fixed_args.get("end_time"),
-                                order_by=fixed_args.get("order_by") or None,
+                                order_by=_normalize_order_by_args(fixed_args.get("order_by")),
                                 limit=fixed_args.get("limit"),
                                 role=role,
                             )
@@ -366,8 +616,39 @@ def make_tool_execution_node(services: AgentServices):
                             )
 
                     elif tool_name == "run_safe_sql":
-                        sql_text = str(args.get("sql") or "")
-                        sql_res = services.executor.execute_sql(sql=sql_text, role=role)  # type: ignore[union-attr]
+                        sql_attempts += 1
+                        sql_text = str(args.pop("_verified_sql", None) or args.get("sql") or "")
+                        args.pop("_verified_query_id", None)
+                        try:
+                            sql_res = services.executor.execute_sql(sql=sql_text, role=role)  # type: ignore[union-attr]
+                        except (RoleAccessDeniedError, QueryCostLimitExceededError):
+                            sql_any_first_pass_failed = True
+                            raise
+                        except Exception as first_sql_err:
+                            sql_any_first_pass_failed = True
+                            sql_repair_count += 1
+                            clean_err = re.sub(r"Job ID:\s*[A-Za-z0-9_-]+", "Job ID: <redacted>", str(first_sql_err))
+                            certified_tables = services.catalog.list_certified_assets(role=role)  # type: ignore[union-attr]
+                            repair_prompt = (
+                                f"{_build_certified_table_prompt(certified_tables)}\n\n"
+                                f"{few_shot_repair_hint}\n\n"
+                                f"Question: {question}\n"
+                                f"SQL error: {clean_err}\n"
+                                f"Failed SQL: {sql_text}\n"
+                                f'Return STRICT JSON only: {{"sql": "repaired single read-only BigQuery SELECT"}}'
+                            )
+                            rep = services.llm.generate(  # type: ignore[union-attr]
+                                prompt=repair_prompt,
+                                tier="fast",
+                                temperature=0.0,
+                                response_mime_type="application/json",
+                                trace_name="langgraph_repair_safe_sql",
+                            )
+                            total_tokens += rep.total_tokens
+                            cache_all_hit = cache_all_hit and rep.cache_hit
+                            fixed_sql = str(json.loads(_strip_json_fences(rep.text)).get("sql") or sql_text)
+                            sql_res = services.executor.execute_sql(sql=fixed_sql, role=role)  # type: ignore[union-attr]
+
                         spill = services.sandbox.spill_if_large(  # type: ignore[union-attr]
                             rows=sql_res.rows,
                             columns=sql_res.columns,
@@ -450,6 +731,7 @@ def make_tool_execution_node(services: AgentServices):
                     }
                 )
 
+        sql_first_pass_success: Optional[bool] = (not sql_any_first_pass_failed) if sql_attempts > 0 else None
         return {
             "tool_calls_executed": executed,
             "metric_results": metric_results,
@@ -463,6 +745,9 @@ def make_tool_execution_node(services: AgentServices):
             "total_tokens": total_tokens,
             "cache_all_hit": cache_all_hit,
             "bq_bytes_billed": bq_bytes,
+            "sql_attempts": sql_attempts,
+            "sql_repair_count": sql_repair_count,
+            "sql_first_pass_success": sql_first_pass_success,
         }
 
     return tool_execution_node
@@ -487,6 +772,7 @@ def make_context_assembler_node(services: AgentServices):
             rag_results=state.get("rag_results"),
             tool_errors=state.get("tool_errors"),
             conversation_history=state.get("conversation_history"),
+            compacted_summary=state.get("compacted_summary"),
             user_memory=state.get("user_memory"),
             verified_queries=state.get("verified_queries"),
         )
@@ -529,3 +815,106 @@ def make_synthesis_node(services: AgentServices):
         }
 
     return synthesis_node
+
+
+def make_compact_memory_node(services: AgentServices):
+    def compact_memory_node(state: AnalyticsAgentState) -> dict[str, Any]:
+        history = list(state.get("conversation_history") or [])
+        prev_summary = str(state.get("compacted_summary") or "").strip()
+        compaction_count = int(state.get("compaction_count") or 0)
+        total_tokens = int(state.get("total_tokens") or 0)
+        cache_all_hit = bool(state.get("cache_all_hit", True))
+
+        # Append current user turn
+        history.append({"role": "user", "content": state["question"]})
+
+        # Append compact 1-line placeholder for spilled DuckDB sandbox tables
+        for sr in state.get("sql_results") or []:
+            if sr.get("spilled") and sr.get("table_ref"):
+                placeholder = sr.get("placeholder") or (
+                    f"[SandboxTable ref={sr['table_ref']} | rows={sr.get('total_row_count', 0)}]"
+                )
+                history.append(
+                    {
+                        "role": "tool",
+                        "table_ref": sr["table_ref"],
+                        "content": placeholder,
+                    }
+                )
+
+        # Append assistant answer
+        final_answer = str(state.get("final_answer") or "")
+        if final_answer:
+            history.append({"role": "assistant", "content": final_answer})
+
+        # Replace any oversized historical tool outputs inside history with 1-line placeholders
+        sanitized_history: list[dict[str, Any]] = []
+        for turn in history:
+            role = str(turn.get("role", "user")).lower()
+            content = str(turn.get("content", ""))
+            if role == "tool" and len(content) > 300:
+                ref = turn.get("table_ref") or turn.get("ref") or "archived_output"
+                sanitized_history.append(
+                    {
+                        "role": "tool",
+                        "table_ref": ref,
+                        "content": f"[Compacted Tool Output | ref={ref} | chars={len(content)}]",
+                    }
+                )
+            else:
+                sanitized_history.append(dict(turn))
+
+        user_turn_count = sum(1 for t in sanitized_history if str(t.get("role", "")).lower() == "user")
+        history_tokens = sum(estimate_tokens(str(t.get("content", ""))) for t in sanitized_history)
+
+        new_summary = prev_summary
+        final_history = sanitized_history
+
+        if user_turn_count > services.max_recent_turns or history_tokens > services.compaction_token_threshold:
+            older, recent = _split_history_by_user_turns(
+                sanitized_history,
+                max_recent_user_turns=services.max_recent_turns,
+            )
+            if not older and len(recent) > 2:
+                older, recent = recent[:-2], recent[-2:]
+
+            if older:
+                older_lines = [
+                    f"{str(t.get('role', 'user')).upper()}: {str(t.get('content', ''))}"
+                    for t in older
+                ]
+                compact_prompt = (
+                    f"Previous summary:\n{prev_summary or '(none)'}\n\n"
+                    f"Older turns to merge:\n" + "\n".join(older_lines)
+                )
+                with services.observability.tool_span(
+                    name="langgraph_node_compact_memory",
+                    input={"older_turns": len(older), "recent_turns": len(recent)},
+                ) as span:
+                    resp = services.llm.generate(  # type: ignore[union-attr]
+                        prompt=compact_prompt,
+                        tier="fast",
+                        system_instruction=_COMPACT_SYSTEM_PROMPT,
+                        temperature=0.0,
+                        trace_name="langgraph_compact_memory",
+                    )
+                    new_summary = resp.text.strip()
+                    compaction_count += 1
+                    total_tokens += resp.total_tokens
+                    cache_all_hit = cache_all_hit and resp.cache_hit
+                    if span is not None:
+                        span.update(
+                            output={"summary_chars": len(new_summary), "compaction_count": compaction_count},
+                            metadata={"cache_hit": resp.cache_hit},
+                        )
+                final_history = recent
+
+        return {
+            "conversation_history": final_history,
+            "compacted_summary": new_summary,
+            "compaction_count": compaction_count,
+            "total_tokens": total_tokens,
+            "cache_all_hit": cache_all_hit,
+        }
+
+    return compact_memory_node

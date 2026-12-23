@@ -157,6 +157,34 @@ class CertifiedCatalog:
         }
         self._time_spine_keys = set(time_spine_relations)
         self._time_spine_schema_table = {(k[1], k[2]) for k in time_spine_relations}
+        self._validated_sql_cache: dict[tuple[str, str, str, bool], list[str]] = {}
+        self._validation_cache_lock = threading.Lock()
+
+    def _get_cached_validation(
+        self,
+        sql: str,
+        role: str,
+        dialect: str,
+        allow_time_spine: bool,
+    ) -> Optional[list[str]]:
+        key = (sql.strip(), (role or "").strip().lower(), dialect.lower(), bool(allow_time_spine))
+        with self._validation_cache_lock:
+            cached = self._validated_sql_cache.get(key)
+            return list(cached) if cached is not None else None
+
+    def _set_cached_validation(
+        self,
+        sql: str,
+        role: str,
+        dialect: str,
+        allow_time_spine: bool,
+        referenced_tables: list[str],
+    ) -> None:
+        key = (sql.strip(), (role or "").strip().lower(), dialect.lower(), bool(allow_time_spine))
+        with self._validation_cache_lock:
+            if len(self._validated_sql_cache) > 512:
+                self._validated_sql_cache.clear()
+            self._validated_sql_cache[key] = list(referenced_tables)
 
     @classmethod
     def from_dbt_artifacts(
@@ -302,6 +330,10 @@ def validate_sql_query(
     if not sql or not sql.strip():
         raise ReadOnlyViolationError("SQL query is empty.")
 
+    cached_refs = catalog._get_cached_validation(sql, role, dialect, allow_time_spine)
+    if cached_refs is not None:
+        return cached_refs
+
     try:
         statements = [s for s in sqlglot.parse(sql, read=dialect) if s is not None]
     except Exception as exc:
@@ -347,6 +379,7 @@ def validate_sql_query(
         seen_refs.add(ref.lower())
         referenced_tables.append(ref)
 
+    catalog._set_cached_validation(sql, role, dialect, allow_time_spine, referenced_tables)
     return referenced_tables
 
 

@@ -16,6 +16,7 @@ from fastmcp import FastMCP
 
 from agent.cache import PostgresExecutionCache
 from agent.guards import CertifiedCatalog, SafeBigQueryExecutor
+from agent.memory import MemoryService
 from agent.realtime import RealtimeMetricsService
 from agent.sandbox import SPILL_ROW_THRESHOLD, DuckDBSandbox
 from agent.semantic import MetricFlowService
@@ -32,6 +33,7 @@ _mf_service: Optional[MetricFlowService] = None
 _rt_service: Optional[RealtimeMetricsService] = None
 _retriever: Optional[QdrantHybridRetriever] = None
 _sandbox: Optional[DuckDBSandbox] = None
+_memory: Optional[MemoryService] = None
 
 
 def _get_cache() -> PostgresExecutionCache:
@@ -85,6 +87,13 @@ def _get_sandbox() -> DuckDBSandbox:
     if _sandbox is None:
         _sandbox = DuckDBSandbox()
     return _sandbox
+
+
+def _get_memory() -> MemoryService:
+    global _memory
+    if _memory is None:
+        _memory = MemoryService(catalog=_get_catalog())
+    return _memory
 
 
 @mcp.tool()
@@ -201,6 +210,38 @@ def search_context(
         use_rerank=use_rerank,
     )
     return result.to_dict()
+
+
+@mcp.tool()
+def recall_verified_queries(
+    question: str,
+    role: str = "analyst",
+    top_k: int = 3,
+) -> dict[str, Any]:
+    """Recall RBAC-validated verified golden queries from Postgres + Qdrant."""
+    res = _get_memory().recall_verified_queries(question=question, role=role, top_k=top_k)
+    return res.to_dict()
+
+
+@mcp.tool()
+def save_user_memory(
+    user_id: str,
+    memory_type: str,
+    content: str,
+) -> dict[str, Any]:
+    """Persist a user preference or confirmed metric definition in PostgreSQL user_memory."""
+    rec = _get_memory().save_user_memory(user_id=user_id, memory_type=memory_type, content=content)
+    return rec.to_dict()
+
+
+@mcp.tool()
+def get_user_memory(
+    user_id: str,
+    memory_type: Optional[str] = None,
+) -> list[dict[str, Any]]:
+    """Retrieve persisted user memory entries from PostgreSQL."""
+    recs = _get_memory().get_user_memories(user_id=user_id, memory_type=memory_type)
+    return [r.to_dict() for r in recs]
 
 
 if __name__ == "__main__":

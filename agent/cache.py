@@ -7,14 +7,18 @@ MetricFlow queries, and real-time window queries.
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import json
 import os
 import threading
+import weakref
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 import psycopg
+from psycopg_pool import ConnectionPool
 
 
 def _canonical_json(payload: Any) -> str:
@@ -68,8 +72,11 @@ class PostgresExecutionCache:
         dbname: Optional[str] = None,
         connect_timeout: int = 5,
     ) -> None:
+        resolved_host = host or os.getenv("POSTGRES_HOST", "127.0.0.1")
+        if resolved_host == "localhost":
+            resolved_host = "127.0.0.1"
         self._conninfo = {
-            "host": host or os.getenv("POSTGRES_HOST", "localhost"),
+            "host": resolved_host,
             "port": int(port if port is not None else os.getenv("POSTGRES_PORT", "5432")),
             "user": user or os.getenv("POSTGRES_USER", "ai_analytics"),
             "password": password or os.getenv("POSTGRES_PASSWORD", "ai_analytics_dev"),
@@ -78,14 +85,47 @@ class PostgresExecutionCache:
         }
         self._lock = threading.Lock()
         self._stats = CacheStats()
+        self._pool: Optional[ConnectionPool] = None
+        self._pool_lock = threading.Lock()
+        _self_ref = weakref.ref(self)
+
+        def _cleanup() -> None:
+            inst = _self_ref()
+            if inst is not None:
+                inst.close()
+
+        atexit.register(_cleanup)
+
+    def _get_pool(self) -> ConnectionPool:
+        if self._pool is None:
+            with self._pool_lock:
+                if self._pool is None:
+                    self._pool = ConnectionPool(
+                        conninfo=psycopg.conninfo.make_conninfo(**self._conninfo),
+                        min_size=1,
+                        max_size=4,
+                        open=True,
+                    )
+        return self._pool
+
+    def close(self) -> None:
+        with self._pool_lock:
+            if self._pool is not None:
+                try:
+                    self._pool.close()
+                except Exception:
+                    pass
+                self._pool = None
 
     @staticmethod
     def compute_key(namespace: str, payload: Any) -> str:
         raw = f"{namespace}:{_canonical_json(payload)}"
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
-    def _connect(self) -> psycopg.Connection[Any]:
-        return psycopg.connect(**self._conninfo)
+    @contextmanager
+    def _connect(self) -> Iterator[psycopg.Connection[Any]]:
+        with self._get_pool().connection() as conn:
+            yield conn
 
     def get(self, namespace: str, cache_key: str) -> Optional[dict[str, Any]]:
         with self._connect() as conn:

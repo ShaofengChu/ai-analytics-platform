@@ -1,0 +1,92 @@
+table mart_order_items
+	description: "Certified order-item fact table (EN/JA), unifying historical batch and Kafka-Flink streaming events."
+	annotation certified = true
+	annotation tier = Tier1
+
+	measure gmv = SUM(mart_order_items[gross_revenue])
+		formatString: "$#,##0.00"
+		description: "Total gross revenue excluding cancelled items in USD."
+
+	measure net_revenue = SUM(mart_order_items[net_revenue])
+		formatString: "$#,##0.00"
+		description: "Total net revenue excluding cancelled and returned items in USD."
+
+	measure gross_margin = SUM(mart_order_items[gross_margin])
+		formatString: "$#,##0.00"
+		description: "Total gross margin (net_revenue - cogs) in USD."
+
+	measure return_amount = SUM(mart_order_items[return_amount])
+		formatString: "$#,##0.00"
+		description: "Total monetary value of returned items in USD."
+
+	measure order_count = DISTINCTCOUNT(mart_order_items[order_id])
+		formatString: "#,##0"
+		description: "Number of distinct orders."
+
+	measure returned_item_count = CALCULATE(COUNTROWS(mart_order_items), mart_order_items[is_returned] = TRUE())
+		formatString: "#,##0"
+		isHidden
+
+	measure non_cancelled_item_count = CALCULATE(COUNTROWS(mart_order_items), mart_order_items[is_cancelled] = FALSE())
+		formatString: "#,##0"
+		isHidden
+
+	measure cancelled_item_count = CALCULATE(COUNTROWS(mart_order_items), mart_order_items[is_cancelled] = TRUE())
+		formatString: "#,##0"
+		isHidden
+
+	measure total_item_count = COUNTROWS(mart_order_items)
+		formatString: "#,##0"
+		isHidden
+
+	measure return_rate = DIVIDE([returned_item_count], [non_cancelled_item_count], 0)
+		formatString: "0.00%"
+		description: "Ratio of returned items to non-cancelled items."
+
+	measure cancellation_rate = DIVIDE([cancelled_item_count], [total_item_count], 0)
+		formatString: "0.00%"
+		description: "Ratio of cancelled items to total items."
+
+	measure average_order_value = DIVIDE([gmv], [order_count], 0)
+		formatString: "$#,##0.00"
+		description: "GMV divided by distinct order count in USD."
+
+	column order_item_id
+		dataType: int64
+		isKey
+
+	column order_id
+		dataType: int64
+
+	column created_date
+		dataType: dateTime
+
+	column product_category
+		dataType: string
+
+	column product_department
+		dataType: string
+
+	column user_country
+		dataType: string
+
+	column gross_revenue
+		dataType: decimal
+
+	column net_revenue
+		dataType: decimal
+
+	column gross_margin
+		dataType: decimal
+
+	column return_amount
+		dataType: decimal
+
+	column is_returned
+		dataType: boolean
+
+	column is_cancelled
+		dataType: boolean
+
+	column data_source
+		dataType: string

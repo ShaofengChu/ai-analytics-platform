@@ -1,0 +1,56 @@
+table mart_daily_category_kpis
+	description: "Certified daily aggregated category KPI mart for BI dashboards and trend analysis."
+	annotation certified = true
+	annotation tier = Tier1
+
+	column kpi_grain_key
+		dataType: string
+		isKey
+
+	column metric_date
+		dataType: dateTime
+
+	column product_category
+		dataType: string
+
+	column product_department
+		dataType: string
+
+	column user_country
+		dataType: string
+
+	column order_count
+		dataType: int64
+
+	column item_count
+		dataType: int64
+
+	column non_cancelled_item_count
+		dataType: int64
+
+	column returned_item_count
+		dataType: int64
+
+	column cancelled_item_count
+		dataType: int64
+
+	column gmv_usd
+		dataType: decimal
+
+	column net_revenue_usd
+		dataType: decimal
+
+	column return_amount_usd
+		dataType: decimal
+
+	column cogs_usd
+		dataType: decimal
+
+	column gross_margin_usd
+		dataType: decimal
+
+	column return_rate
+		dataType: double
+
+	column cancellation_rate
+		dataType: double

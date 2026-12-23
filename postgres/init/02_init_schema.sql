@@ -27,8 +27,12 @@ CREATE TABLE IF NOT EXISTS verified_queries (
     metrics_used TEXT[],
     verified_by TEXT,
     qdrant_point_id UUID,
+    tool_plan_json JSONB,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS idx_verified_queries_lang_intent
+    ON verified_queries (lang, intent_type, created_at DESC);
 
 -- 3. Long-term User Memory (JA/EN preference & confirmed definitions)
 CREATE TABLE IF NOT EXISTS user_memory (
@@ -38,6 +42,9 @@ CREATE TABLE IF NOT EXISTS user_memory (
     content TEXT NOT NULL,
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS idx_user_memory_user_updated
+    ON user_memory (user_id, updated_at DESC);
 
 -- 4. Evaluation & Cost Audit Snapshots (Exported to Parquet for Power BI)
 CREATE TABLE IF NOT EXISTS eval_runs (

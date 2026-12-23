@@ -117,9 +117,11 @@ class QdrantHybridRetriever:
         gateway: Optional[GeminiGateway] = None,
         observability: Optional[ObservabilityManager] = None,
     ) -> None:
-        host = os.getenv("QDRANT_HOST", "localhost")
+        host = os.getenv("QDRANT_HOST", "127.0.0.1")
+        if host == "localhost":
+            host = "127.0.0.1"
         port = os.getenv("QDRANT_PORT", "6333")
-        self.url = (qdrant_url or f"http://{host}:{port}").rstrip("/")
+        self.url = (qdrant_url or f"http://{host}:{port}").rstrip("/").replace("://localhost:", "://127.0.0.1:")
         self.collection_name = collection_name or os.getenv("QDRANT_DOCS_COLLECTION", DEFAULT_DOCS_COLLECTION)
         self._client = client
         self.observability = observability or ObservabilityManager()
@@ -128,7 +130,7 @@ class QdrantHybridRetriever:
     @property
     def client(self) -> QdrantClient:
         if self._client is None:
-            self._client = QdrantClient(url=self.url, timeout=30.0)
+            self._client = QdrantClient(url=self.url, timeout=30.0, check_compatibility=False)
         return self._client
 
     def _build_acl_filter(

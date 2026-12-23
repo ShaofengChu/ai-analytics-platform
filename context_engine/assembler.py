@@ -227,10 +227,15 @@ class ContextAssembler:
         question: str,
         lang: str,
         conversation_history: Optional[list[dict[str, Any]]] = None,
+        compacted_summary: Optional[str] = None,
     ) -> tuple[str, int]:
         history = list(conversation_history or [])
         compacted_count = 0
         lines: list[str] = []
+
+        if compacted_summary and compacted_summary.strip():
+            lines.append("[Compacted Session Summary]")
+            lines.append(compacted_summary.strip())
 
         if len(history) > self.max_recent_turns:
             older = history[: -self.max_recent_turns]
@@ -276,6 +281,7 @@ class ContextAssembler:
         rag_results: Optional[list[dict[str, Any]]] = None,
         tool_errors: Optional[list[str]] = None,
         conversation_history: Optional[list[dict[str, Any]]] = None,
+        compacted_summary: Optional[str] = None,
         user_memory: Optional[list[str]] = None,
         verified_queries: Optional[list[str]] = None,
     ) -> AssembledContext:
@@ -312,6 +318,7 @@ class ContextAssembler:
             question=question,
             lang=lang,
             conversation_history=conversation_history,
+            compacted_summary=compacted_summary,
         )
         z4, t4 = _truncate_to_tokens(z4_raw, limits["conversation_and_task"])
         if t4:

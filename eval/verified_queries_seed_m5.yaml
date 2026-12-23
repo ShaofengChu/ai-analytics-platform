@@ -1,0 +1,330 @@
+# AI-Ready Data Platform (EDD v2.1) - M5 Verified Golden Queries Seed
+# 10 high-value bilingual verified queries (5 JA + 5 EN).
+# Physical table names are NOT hardcoded; all SQL is dynamically compiled via
+# MetricFlowService.explain_metric(...) or resolved via {relation:<model_name>}.
+# The remaining 5 M4 questions (Q054-Q058) are intentionally NOT seeded so they
+# exercise Top-3 verified few-shot injection without fast-path bypass.
+
+# ==============================================================================
+# Japanese Verified Queries (5 entries)
+# ==============================================================================
+- id: VQ_JA_01_WOMEN_ALERT_TRISOURCE
+  lang: ja
+  intent_type: hybrid_attribution
+  question: "今（直近15分）レディースカテゴリで返品アラートが出ている原因を、過去推移とサイズ改定PDFを踏まえて説明してください。"
+  metrics_used: ["return_rate"]
+  validation_role: ops
+  metricflow_spec:
+    metrics: ["return_rate"]
+    group_by: ["metric_time__quarter"]
+    where: ["order_item__product_department = 'Women'"]
+    start_time: "2024-01-01"
+    end_time: "2025-12-31"
+  tool_plan:
+    - tool: query_realtime_metrics
+      args:
+        category: "Women"
+        lookback_minutes: 15
+        include_alerts: true
+        severity: null
+        status: "OPEN"
+    - tool: run_metric
+      args:
+        metrics: ["return_rate"]
+        group_by: ["metric_time__quarter"]
+        where: ["order_item__product_department = 'Women'"]
+        start_time: "2024-01-01"
+        end_time: "2025-12-31"
+        order_by: null
+        limit: null
+    - tool: search_context
+      args:
+        query: "レディースサイズ改定 PDF WM-JP-2048 返品率"
+        top_k: 5
+        lang_filter: null
+        use_rerank: true
+
+- id: VQ_JA_02_WOMEN_SIZING_DIFF
+  lang: ja
+  intent_type: hybrid_attribution
+  question: "直近15分間で発生しているWomenカテゴリの返品率アラートを確認し、過去の返品率推移およびサイズ改定PDF（WM-JP-2048）の寸法変更と照合して原因仮説を述べてください。"
+  metrics_used: ["return_rate"]
+  validation_role: ops
+  metricflow_spec:
+    metrics: ["return_rate"]
+    group_by: ["metric_time__quarter"]
+    where: ["order_item__product_department = 'Women'"]
+    start_time: "2024-01-01"
+    end_time: "2025-12-31"
+  tool_plan:
+    - tool: query_realtime_metrics
+      args:
+        category: "Women"
+        lookback_minutes: 15
+        include_alerts: true
+        severity: null
+        status: "OPEN"
+    - tool: run_metric
+      args:
+        metrics: ["return_rate"]
+        group_by: ["metric_time__quarter"]
+        where: ["order_item__product_department = 'Women'"]
+        start_time: "2024-01-01"
+        end_time: "2025-12-31"
+        order_by: null
+        limit: null
+    - tool: search_context
+      args:
+        query: "WM-JP-2048 サイズ改定 PDF 胸囲 ウエスト 差分"
+        top_k: 5
+        lang_filter: null
+        use_rerank: true
+
+- id: VQ_JA_03_CRITICAL_ALERT_SOP
+  lang: ja
+  intent_type: hybrid_attribution
+  question: "直近15分のCRITICAL返品率アラート値を確認し、過去の部門別返品率と比較した上で、Operations Fulfillment SOPに基づく対応SLAを教えてください。"
+  metrics_used: ["return_rate"]
+  validation_role: ops
+  metricflow_spec:
+    metrics: ["return_rate"]
+    group_by: ["order_item__product_department"]
+    start_time: "2024-01-01"
+    end_time: "2025-12-31"
+  tool_plan:
+    - tool: query_realtime_metrics
+      args:
+        category: null
+        lookback_minutes: 15
+        include_alerts: true
+        severity: "CRITICAL"
+        status: "OPEN"
+    - tool: run_metric
+      args:
+        metrics: ["return_rate"]
+        group_by: ["order_item__product_department"]
+        where: []
+        start_time: "2024-01-01"
+        end_time: "2025-12-31"
+        order_by: null
+        limit: null
+    - tool: search_context
+      args:
+        query: "Operations Fulfillment SOP CRITICAL return rate response SLA"
+        top_k: 5
+        lang_filter: null
+        use_rerank: true
+
+- id: VQ_JA_04_JEANS_POSTMORTEM
+  lang: ja
+  intent_type: hybrid_attribution
+  question: "2025年第4四半期のJeansカテゴリの返品率実績を算出し、Q4 2025返品率悪化Postmortem資料の原因（対象SKU）と照合してください。"
+  metrics_used: ["return_rate"]
+  validation_role: ops
+  metricflow_spec:
+    metrics: ["return_rate"]
+    where: ["order_item__product_category = 'Jeans'"]
+    start_time: "2025-10-01"
+    end_time: "2025-12-31"
+  tool_plan:
+    - tool: run_metric
+      args:
+        metrics: ["return_rate"]
+        group_by: []
+        where: ["order_item__product_category = 'Jeans'"]
+        start_time: "2025-10-01"
+        end_time: "2025-12-31"
+        order_by: null
+        limit: null
+    - tool: search_context
+      args:
+        query: "Q4 2025 Jeans 返品率 Postmortem JN-2025-881"
+        top_k: 5
+        lang_filter: null
+        use_rerank: true
+
+- id: VQ_JA_05_SQL_SANDBOX_CORR
+  lang: ja
+  intent_type: sql_sandbox
+  question: "認定済みの日次カテゴリKPIテーブルから2024年第4四半期のgmv_usdとreturn_rateを50行取得し、Pythonサンドボックスで相関係数と平均値を計算してください。"
+  metrics_used: ["gmv", "return_rate"]
+  validation_role: analyst
+  sql_template: "SELECT metric_date, product_category, gmv_usd, return_rate FROM {relation:mart_daily_category_kpis} WHERE metric_date BETWEEN DATE('2024-10-01') AND DATE('2024-12-31') ORDER BY metric_date DESC, gmv_usd DESC LIMIT 50"
+  tool_plan:
+    - tool: run_safe_sql
+      args:
+        sql: "SELECT metric_date, product_category, gmv_usd, return_rate FROM {relation:mart_daily_category_kpis} WHERE metric_date BETWEEN DATE('2024-10-01') AND DATE('2024-12-31') ORDER BY metric_date DESC, gmv_usd DESC LIMIT 50"
+    - tool: run_python_sandbox
+      args:
+        table_ref: "$LAST_TABLE_REF"
+        code: |
+          import numpy as np
+          gmv = df["gmv_usd"].astype(float)
+          rr = df["return_rate"].astype(float)
+          result = {
+              "row_count": int(len(df)),
+              "gmv_mean": round(float(gmv.mean()), 4),
+              "return_rate_mean": round(float(rr.mean()), 6),
+              "correlation": round(float(gmv.corr(rr)), 6) if len(df) > 1 else 0.0,
+          }
+
+# ==============================================================================
+# English Verified Queries (5 entries)
+# ==============================================================================
+- id: VQ_EN_01_WOMEN_ALERT_TRISOURCE
+  lang: en
+  intent_type: hybrid_attribution
+  question: "Investigate the current OPEN CRITICAL 15-minute return rate alert for Women, compare it with 2024-2025 historical return_rate trends, and check the Women's sizing revision PDF for root causes."
+  metrics_used: ["return_rate"]
+  validation_role: ops
+  metricflow_spec:
+    metrics: ["return_rate"]
+    group_by: ["metric_time__quarter"]
+    where: ["order_item__product_department = 'Women'"]
+    start_time: "2024-01-01"
+    end_time: "2025-12-31"
+  tool_plan:
+    - tool: query_realtime_metrics
+      args:
+        category: "Women"
+        lookback_minutes: 15
+        include_alerts: true
+        severity: "CRITICAL"
+        status: "OPEN"
+    - tool: run_metric
+      args:
+        metrics: ["return_rate"]
+        group_by: ["metric_time__quarter"]
+        where: ["order_item__product_department = 'Women'"]
+        start_time: "2024-01-01"
+        end_time: "2025-12-31"
+        order_by: null
+        limit: null
+    - tool: search_context
+      args:
+        query: "Women sizing revision PDF WM-JP-2048 EU Slim Fit"
+        top_k: 5
+        lang_filter: null
+        use_rerank: true
+
+- id: VQ_EN_02_CRITICAL_ALERT_SOP
+  lang: en
+  intent_type: hybrid_attribution
+  question: "Check the active CRITICAL real-time return-rate alert, compare it against historical Women return_rate, and cite the required escalation SLA from the Operations Fulfillment SOP."
+  metrics_used: ["return_rate"]
+  validation_role: ops
+  metricflow_spec:
+    metrics: ["return_rate"]
+    group_by: ["metric_time__quarter"]
+    where: ["order_item__product_department = 'Women'"]
+    start_time: "2024-01-01"
+    end_time: "2025-12-31"
+  tool_plan:
+    - tool: query_realtime_metrics
+      args:
+        category: null
+        lookback_minutes: 15
+        include_alerts: true
+        severity: "CRITICAL"
+        status: "OPEN"
+    - tool: run_metric
+      args:
+        metrics: ["return_rate"]
+        group_by: ["metric_time__quarter"]
+        where: ["order_item__product_department = 'Women'"]
+        start_time: "2024-01-01"
+        end_time: "2025-12-31"
+        order_by: null
+        limit: null
+    - tool: search_context
+      args:
+        query: "Operations Fulfillment SOP CRITICAL 15-minute escalation SLA"
+        top_k: 5
+        lang_filter: null
+        use_rerank: true
+
+- id: VQ_EN_03_SWIM_RETURN_POLICY
+  lang: en
+  intent_type: hybrid_attribution
+  question: "Check the latest 60-minute real-time window metrics for Swim, compare with 2024 historical Swim return_rate, and summarize the Swim return policy from the return policy PDF."
+  metrics_used: ["return_rate"]
+  validation_role: analyst
+  metricflow_spec:
+    metrics: ["return_rate"]
+    where: ["order_item__product_category = 'Swim'"]
+    start_time: "2024-01-01"
+    end_time: "2024-12-31"
+  tool_plan:
+    - tool: query_realtime_metrics
+      args:
+        category: "Swim"
+        lookback_minutes: 60
+        include_alerts: true
+        severity: null
+        status: "OPEN"
+    - tool: run_metric
+      args:
+        metrics: ["return_rate"]
+        group_by: []
+        where: ["order_item__product_category = 'Swim'"]
+        start_time: "2024-01-01"
+        end_time: "2024-12-31"
+        order_by: null
+        limit: null
+    - tool: search_context
+      args:
+        query: "Swim return policy PDF 14 days 550"
+        top_k: 5
+        lang_filter: null
+        use_rerank: true
+
+- id: VQ_EN_04_JAPAN_MARGIN_PRICING
+  lang: en
+  intent_type: hybrid_attribution
+  question: "Compute 2024 gross margin and net revenue for Japan, and evaluate whether it meets the target gross margin floor defined in the Global Pricing Handbook 2025 PDF."
+  metrics_used: ["gross_margin", "net_revenue"]
+  validation_role: analyst
+  metricflow_spec:
+    metrics: ["gross_margin", "net_revenue"]
+    where: ["order_item__user_country = 'Japan'"]
+    start_time: "2024-01-01"
+    end_time: "2024-12-31"
+  tool_plan:
+    - tool: run_metric
+      args:
+        metrics: ["gross_margin", "net_revenue"]
+        group_by: []
+        where: ["order_item__user_country = 'Japan'"]
+        start_time: "2024-01-01"
+        end_time: "2024-12-31"
+        order_by: null
+        limit: null
+    - tool: search_context
+      args:
+        query: "Global Pricing Handbook 2025 Japan target gross margin floor 42.0%"
+        top_k: 5
+        lang_filter: null
+        use_rerank: true
+
+- id: VQ_EN_05_SQL_SANDBOX_STATS
+  lang: en
+  intent_type: sql_sandbox
+  question: "Run safe SQL to fetch the top 50 daily rows of gmv_usd and return_rate from the certified daily category KPI table for Q4 2024, then use run_python_sandbox to compute the mean and standard deviation of return_rate."
+  metrics_used: ["gmv", "return_rate"]
+  validation_role: analyst
+  sql_template: "SELECT metric_date, product_category, gmv_usd, return_rate FROM {relation:mart_daily_category_kpis} WHERE metric_date BETWEEN DATE('2024-10-01') AND DATE('2024-12-31') ORDER BY metric_date DESC, gmv_usd DESC LIMIT 50"
+  tool_plan:
+    - tool: run_safe_sql
+      args:
+        sql: "SELECT metric_date, product_category, gmv_usd, return_rate FROM {relation:mart_daily_category_kpis} WHERE metric_date BETWEEN DATE('2024-10-01') AND DATE('2024-12-31') ORDER BY metric_date DESC, gmv_usd DESC LIMIT 50"
+    - tool: run_python_sandbox
+      args:
+        table_ref: "$LAST_TABLE_REF"
+        code: |
+          import numpy as np
+          rr = df["return_rate"].astype(float)
+          result = {
+              "row_count": int(len(df)),
+              "return_rate_mean": round(float(rr.mean()), 6),
+              "return_rate_std": round(float(rr.std(ddof=1)), 6) if len(df) > 1 else 0.0,
+          }

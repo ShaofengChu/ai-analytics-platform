@@ -235,8 +235,11 @@ def _write_eval_run_row(
     latency_ms: int,
     langfuse_trace_id: Optional[str],
 ) -> None:
+    pg_host = os.getenv("POSTGRES_HOST", "127.0.0.1")
+    if pg_host == "localhost":
+        pg_host = "127.0.0.1"
     with psycopg.connect(
-        host=os.getenv("POSTGRES_HOST", "localhost"),
+        host=pg_host,
         port=int(os.getenv("POSTGRES_PORT", "5432")),
         user=os.getenv("POSTGRES_USER", "ai_analytics"),
         password=os.getenv("POSTGRES_PASSWORD", "ai_analytics_dev"),
@@ -276,9 +279,13 @@ def run_eval(
     strategy_tag: str = "m2_baseline",
     sync_dataset: bool = True,
     golden_set_path: Path = GOLDEN_SET_PATH,
+    enable_verified_few_shot: bool = True,
+    enable_memory: bool = True,
+    milestone_label: Optional[str] = None,
 ) -> dict[str, Any]:
     all_items = yaml.safe_load(golden_set_path.read_text(encoding="utf-8")) or []
     stage_upper = stage.upper()
+    db_milestone = (milestone_label or stage_upper).upper()
     if stage_upper == "ALL":
         items = list(all_items)
     else:
@@ -324,6 +331,10 @@ def run_eval(
     recall_at_5_scores: list[float] = []
     tool_recall_scores: list[float] = []
     doc_recall_scores: list[float] = []
+    sql_first_pass_flags: list[bool] = []
+    total_sql_repairs = 0
+    verified_query_hits = 0
+    verified_fast_path_hits = 0
     langfuse_traces_created = 0
 
     wf: Optional[AnalyticsWorkflow] = None
@@ -367,7 +378,10 @@ def run_eval(
                 role=role,
                 lang=lang,
                 thread_id=f"eval_{run_batch_id}_{q_id}",
-                trace_name=f"eval_M4_{q_id}",
+                enable_memory=enable_memory,
+                enable_verified_few_shot=enable_verified_few_shot,
+                trace_name=f"eval_{db_milestone}_{q_id}",
+                stage_tag=db_milestone,
             )
             trace_id = state.get("langfuse_trace_id")
             if trace_id:
@@ -378,6 +392,19 @@ def run_eval(
             total_tokens = int(state.get("total_tokens") or 0)
             bytes_scanned = int(state.get("bq_bytes_billed") or 0)
             question_cache_all_hit = bool(state.get("cache_all_hit", False))
+            sql_attempts = int(state.get("sql_attempts") or 0)
+            sql_repairs = int(state.get("sql_repair_count") or 0)
+            sql_fp = state.get("sql_first_pass_success")
+            recalled_vqr_count = len(state.get("recalled_verified_queries") or [])
+            fast_path_hit = bool(state.get("verified_fast_path_hit", False))
+
+            if sql_fp is not None:
+                sql_first_pass_flags.append(bool(sql_fp))
+            total_sql_repairs += sql_repairs
+            if recalled_vqr_count > 0:
+                verified_query_hits += 1
+            if fast_path_hit:
+                verified_fast_path_hits += 1
 
             exp_tools = list(expected_tools or [])
             tool_hits = sum(1 for t in exp_tools if t in exec_tools)
@@ -460,8 +487,8 @@ def run_eval(
                 obs.score_trace(trace_id, "fact_hit_rate", fact_hit_rate, comment=detail_msg)
 
             _write_eval_run_row(
-                run_id=f"{item_stage}_{run_batch_id}_{q_id}",
-                milestone=item_stage,
+                run_id=f"{db_milestone}_{run_batch_id}_{q_id}",
+                milestone=db_milestone,
                 strategy_tag=strategy_tag,
                 question_id=q_id,
                 lang=lang,
@@ -487,6 +514,11 @@ def run_eval(
                     "bytes_billed": bytes_scanned,
                     "latency_ms": latency_ms,
                     "langfuse_trace_id": trace_id,
+                    "sql_attempts": sql_attempts,
+                    "sql_repair_count": sql_repairs,
+                    "sql_first_pass_success": sql_fp,
+                    "verified_queries_recalled": recalled_vqr_count,
+                    "verified_fast_path_hit": fast_path_hit,
                     "detail": detail_msg,
                 }
             )
@@ -817,8 +849,20 @@ def run_eval(
     bq_stats = executor.get_stats()
     rt_stats = rt_service.get_stats()
 
+    latencies = sorted(int(r["latency_ms"]) for r in item_results)
+    avg_latency_ms = round(sum(latencies) / len(latencies), 2) if latencies else 0.0
+    p50_latency_ms = latencies[len(latencies) // 2] if latencies else 0
+    p95_idx = min(len(latencies) - 1, int(len(latencies) * 0.95)) if latencies else 0
+    p95_latency_ms = latencies[p95_idx] if latencies else 0
+    sql_first_pass_rate = (
+        round(sum(1 for f in sql_first_pass_flags if f) / len(sql_first_pass_flags), 6)
+        if sql_first_pass_flags
+        else None
+    )
+
     summary = {
         "stage": stage,
+        "milestone": db_milestone,
         "strategy_tag": strategy_tag,
         "run_batch_id": run_batch_id,
         "total_questions": total_q,
@@ -830,6 +874,13 @@ def run_eval(
         "avg_recall_at_5": round(sum(recall_at_5_scores) / len(recall_at_5_scores), 6) if recall_at_5_scores else None,
         "avg_tool_recall": round(sum(tool_recall_scores) / len(tool_recall_scores), 6) if tool_recall_scores else None,
         "avg_doc_recall": round(sum(doc_recall_scores) / len(doc_recall_scores), 6) if doc_recall_scores else None,
+        "sql_first_pass_rate": sql_first_pass_rate,
+        "total_sql_repairs": total_sql_repairs,
+        "avg_latency_ms": avg_latency_ms,
+        "p50_latency_ms": p50_latency_ms,
+        "p95_latency_ms": p95_latency_ms,
+        "verified_query_hits": verified_query_hits,
+        "verified_fast_path_hits": verified_fast_path_hits,
         "question_cache_hit_rate": round(sum(1 for r in item_results if r["cache_all_hit"]) / total_q, 6),
         "overall_cache_stats": cache_stats,
         "llm_stats": llm_stats,
@@ -847,9 +898,19 @@ def main() -> None:
     parser.add_argument("--stage", default="M2", help="Milestone stage tag to evaluate.")
     parser.add_argument("--tag", default="m2_baseline", help="Strategy tag stored in eval_runs.")
     parser.add_argument("--no-sync-dataset", action="store_true", help="Skip Langfuse dataset item sync.")
+    parser.add_argument("--no-verified-few-shot", action="store_true", help="Disable verified query recall/fast-path.")
+    parser.add_argument("--no-memory", action="store_true", help="Disable user_memory loading.")
+    parser.add_argument("--milestone-label", default=None, help="Override eval_runs.milestone column.")
     args = parser.parse_args()
 
-    summary = run_eval(stage=args.stage, strategy_tag=args.tag, sync_dataset=not args.no_sync_dataset)
+    summary = run_eval(
+        stage=args.stage,
+        strategy_tag=args.tag,
+        sync_dataset=not args.no_sync_dataset,
+        enable_verified_few_shot=not args.no_verified_few_shot,
+        enable_memory=not args.no_memory,
+        milestone_label=args.milestone_label,
+    )
 
     print("=" * 72)
     print(f"{summary['stage']} Eval Summary (batch={summary['run_batch_id']}, tag={summary['strategy_tag']})")
@@ -864,6 +925,10 @@ def main() -> None:
         print(f"Avg Tool Recall      : {summary['avg_tool_recall']*100:.2f}%")
     if summary.get("avg_doc_recall") is not None:
         print(f"Avg Doc Recall       : {summary['avg_doc_recall']*100:.2f}%")
+    if summary.get("sql_first_pass_rate") is not None:
+        print(f"SQL 1st-Pass Rate    : {summary['sql_first_pass_rate']*100:.2f}% (repairs={summary['total_sql_repairs']})")
+    print(f"Latency (avg/p50/p95): {summary['avg_latency_ms']:.1f} / {summary['p50_latency_ms']} / {summary['p95_latency_ms']} ms")
+    print(f"Verified Query Hits  : {summary['verified_query_hits']} (fast-path={summary['verified_fast_path_hits']})")
     print(f"Overall Cache Hit %  : {summary['overall_cache_stats']['hit_rate']*100:.2f}% "
           f"({summary['overall_cache_stats']['hits']}/{summary['overall_cache_stats']['total']})")
     print(f"Gemini Cloud Calls   : {summary['llm_stats']['gemini_api_calls']} "

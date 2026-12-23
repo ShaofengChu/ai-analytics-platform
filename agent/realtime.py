@@ -64,8 +64,11 @@ class RealtimeMetricsService:
         dbname: Optional[str] = None,
     ) -> None:
         self.cache = cache or PostgresExecutionCache()
+        resolved_host = host or os.getenv("POSTGRES_HOST", "127.0.0.1")
+        if resolved_host == "localhost":
+            resolved_host = "127.0.0.1"
         self._conninfo = {
-            "host": host or os.getenv("POSTGRES_HOST", "localhost"),
+            "host": resolved_host,
             "port": int(port if port is not None else os.getenv("POSTGRES_PORT", "5432")),
             "user": user or os.getenv("POSTGRES_USER", "ai_analytics"),
             "password": password or os.getenv("POSTGRES_PASSWORD", "ai_analytics_dev"),

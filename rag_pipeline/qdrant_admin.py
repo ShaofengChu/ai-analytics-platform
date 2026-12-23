@@ -55,9 +55,11 @@ class QdrantAdmin:
         verified_collection: Optional[str] = None,
         client: Optional[QdrantClient] = None,
     ) -> None:
-        self.host = host or os.getenv("QDRANT_HOST", "localhost")
+        self.host = host or os.getenv("QDRANT_HOST", "127.0.0.1")
+        if self.host == "localhost":
+            self.host = "127.0.0.1"
         self.port = int(port if port is not None else os.getenv("QDRANT_PORT", "6333"))
-        self.url = (url or f"http://{self.host}:{self.port}").rstrip("/")
+        self.url = (url or f"http://{self.host}:{self.port}").rstrip("/").replace("://localhost:", "://127.0.0.1:")
         self.docs_collection = docs_collection or os.getenv("QDRANT_DOCS_COLLECTION", DEFAULT_DOCS_COLLECTION)
         self.verified_collection = verified_collection or os.getenv(
             "QDRANT_VERIFIED_COLLECTION", DEFAULT_VERIFIED_COLLECTION
@@ -67,7 +69,7 @@ class QdrantAdmin:
     @property
     def client(self) -> QdrantClient:
         if self._client is None:
-            self._client = QdrantClient(url=self.url, timeout=30.0)
+            self._client = QdrantClient(url=self.url, timeout=30.0, check_compatibility=False)
         return self._client
 
     def _ensure_collection(

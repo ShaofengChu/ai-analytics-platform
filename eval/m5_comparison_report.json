@@ -1,0 +1,77 @@
+{
+  "seeded_verified_queries": 10,
+  "verified_store_counts": {
+    "postgres_count": 10,
+    "qdrant_count": 10
+  },
+  "recorded_m4_baseline": {
+    "strategy_tag": "m4_langgraph_final_run2",
+    "sample_count": 15,
+    "avg_latency_ms": 776.67,
+    "pass_rate": 1.0,
+    "total_llm_tokens": 87774
+  },
+  "m4_baseline": {
+    "run_batch_id": "929e2214",
+    "strategy_tag": "m4_baseline_no_vqr",
+    "pass_rate": 1.0,
+    "sql_first_pass_rate": 1.0,
+    "total_sql_repairs": 0,
+    "avg_latency_ms": 355.93,
+    "p50_latency_ms": 121,
+    "p95_latency_ms": 1737,
+    "total_llm_tokens": 87925,
+    "verified_query_hits": 0,
+    "verified_fast_path_hits": 0,
+    "cache_hit_rate": 1.0,
+    "gemini_api_calls": 0,
+    "bq_queries_executed": 0,
+    "tokens_saved": 122690
+  },
+  "m5_run1": {
+    "run_batch_id": "0c61e88e",
+    "strategy_tag": "m5_verified_run1",
+    "pass_rate": 1.0,
+    "sql_first_pass_rate": 1.0,
+    "total_sql_repairs": 0,
+    "avg_latency_ms": 377.33,
+    "p50_latency_ms": 143,
+    "p95_latency_ms": 1995,
+    "total_llm_tokens": 76699,
+    "verified_query_hits": 15,
+    "verified_fast_path_hits": 10,
+    "cache_hit_rate": 1.0,
+    "gemini_api_calls": 0,
+    "bq_queries_executed": 0,
+    "tokens_saved": 111192
+  },
+  "m5_run2": {
+    "run_batch_id": "4e7a6893",
+    "strategy_tag": "m5_verified_run2",
+    "pass_rate": 1.0,
+    "sql_first_pass_rate": 1.0,
+    "total_sql_repairs": 0,
+    "avg_latency_ms": 388.87,
+    "p50_latency_ms": 157,
+    "p95_latency_ms": 1955,
+    "total_llm_tokens": 76699,
+    "verified_query_hits": 15,
+    "verified_fast_path_hits": 10,
+    "cache_hit_rate": 1.0,
+    "gemini_api_calls": 0,
+    "bq_queries_executed": 0,
+    "tokens_saved": 111192
+  },
+  "deltas": {
+    "pass_rate_delta": 0.0,
+    "sql_first_pass_delta": 0.0,
+    "total_tokens_saved": 11226,
+    "total_tokens_reduction_pct": 12.77,
+    "latency_vs_recorded_m4_ms": 387.8,
+    "latency_vs_recorded_m4_pct": 49.93,
+    "latency_vs_warm_m4_ms": -32.94,
+    "latency_vs_warm_m4_pct": -9.25,
+    "verified_query_hits": 15,
+    "verified_fast_path_hits": 10
+  }
+}
