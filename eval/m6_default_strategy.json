@@ -1,0 +1,12 @@
+{
+  "default_strategy": "tree_index",
+  "metadata": {
+    "source": "m6_ab_experiment",
+    "composite_score": 0.984609,
+    "pass_rate": 1.0,
+    "combined_doc_recall_27": 1.0,
+    "acl_block_rate": 1.0,
+    "avg_latency_ms": 133.75,
+    "total_tokens": 232955
+  }
+}

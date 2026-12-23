@@ -109,6 +109,7 @@ class AnalyticsWorkflow:
         verified_queries: Optional[list[str]] = None,
         enable_memory: bool = True,
         enable_verified_few_shot: bool = True,
+        retrieval_strategy: Optional[str] = None,
         trace_name: str = "langgraph_analytics_agent",
         stage_tag: str = "M5",
     ) -> dict[str, Any]:
@@ -142,6 +143,7 @@ class AnalyticsWorkflow:
             "thread_id": resolved_thread,
             "enable_memory": bool(enable_memory),
             "enable_verified_few_shot": bool(enable_verified_few_shot),
+            "retrieval_strategy": retrieval_strategy,
             "conversation_history": effective_history,
             "compacted_summary": effective_summary,
             "compaction_count": effective_compaction_count,

@@ -28,6 +28,7 @@ from agent.sandbox import SPILL_ROW_THRESHOLD, DuckDBSandbox, SandboxSecurityErr
 from agent.semantic import MetricFlowService
 from context_engine.assembler import ContextAssembler, estimate_tokens
 from context_engine.retrieval.qdrant_hybrid import QdrantHybridRetriever
+from context_engine.retrieval.router import RetrievalRouter
 
 logger = logging.getLogger(__name__)
 
@@ -224,6 +225,7 @@ class AgentServices:
     mf_service: Optional[MetricFlowService] = None
     rt_service: Optional[RealtimeMetricsService] = None
     retriever: Optional[QdrantHybridRetriever] = None
+    retrieval_router: Optional[RetrievalRouter] = None
     llm: Optional[GeminiGateway] = None
     sandbox: Optional[DuckDBSandbox] = None
     assembler: Optional[ContextAssembler] = None
@@ -248,6 +250,12 @@ class AgentServices:
             self.llm = GeminiGateway(cache=self.cache, observability=self.observability)
         if self.retriever is None:
             self.retriever = QdrantHybridRetriever(gateway=self.llm, observability=self.observability)
+        if self.retrieval_router is None:
+            self.retrieval_router = RetrievalRouter(
+                gateway=self.llm,
+                observability=self.observability,
+                hybrid_retriever=self.retriever,
+            )
         if self.sandbox is None:
             self.sandbox = DuckDBSandbox()
         if self.assembler is None:
@@ -591,15 +599,18 @@ def make_tool_execution_node(services: AgentServices):
                         )
 
                     elif tool_name == "search_context":
-                        rag_res = services.retriever.search(  # type: ignore[union-attr]
+                        chosen_strategy = state.get("retrieval_strategy") or args.get("strategy") or "auto"
+                        rag_res = services.retrieval_router.search(  # type: ignore[union-attr]
                             query=str(args.get("query") or question),
                             role=role,
+                            strategy=str(chosen_strategy),
                             top_k=int(args.get("top_k") or 5),
                             lang_filter=args.get("lang_filter"),
                             use_rerank=bool(args.get("use_rerank", True)),
                         )
                         rag_results.append(rag_res.to_dict())
                         executed.append("search_context")
+                        total_tokens += int(getattr(rag_res, "llm_tokens", 0) or 0)
                         cache_all_hit = (
                             cache_all_hit
                             and bool(rag_res.embed_cache_hit)

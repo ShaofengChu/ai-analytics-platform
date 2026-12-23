@@ -16,6 +16,7 @@ class AnalyticsAgentState(TypedDict, total=False):
     thread_id: str
     enable_memory: bool
     enable_verified_few_shot: bool
+    retrieval_strategy: Optional[str]
     conversation_history: list[dict[str, Any]]
     compacted_summary: str
     compaction_count: int

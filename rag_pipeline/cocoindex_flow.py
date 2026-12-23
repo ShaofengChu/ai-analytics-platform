@@ -235,7 +235,7 @@ async def _process_document(
     except ValueError:
         rel_path = abs_path.name
 
-    if not abs_path.exists():
+    if not abs_path.exists() or abs_path.name.lower() == "index.md":
         return
 
     logger.info("CocoIndex processing changed document: %s", rel_path)
@@ -338,7 +338,8 @@ def _make_app_main(live: bool = False) -> Any:
             recursive=True,
             live=live,
             path_matcher=PatternFilePathMatcher(
-                included_patterns=["**/*.pdf", "**/*.docx", "**/*.pptx", "**/*.md"]
+                included_patterns=["**/*.pdf", "**/*.docx", "**/*.pptx", "**/*.md"],
+                excluded_patterns=["index.md", "**/index.md"],
             ),
         )
         await coco.mount_each(_process_document, files.items(), target_collection)
@@ -350,7 +351,7 @@ def _discover_source_files(source_dir: Path) -> set[str]:
     exts = {".pdf", ".docx", ".pptx", ".md"}
     found: set[str] = set()
     for p in source_dir.rglob("*"):
-        if p.is_file() and p.suffix.lower() in exts:
+        if p.is_file() and p.suffix.lower() in exts and p.name.lower() != "index.md":
             found.add(p.relative_to(source_dir).as_posix())
     return found
 

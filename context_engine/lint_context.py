@@ -737,7 +737,13 @@ def lint_context(
     doc_paths: list[Path] = []
     if d_dir.exists():
         doc_paths.extend(
-            sorted(p for p in d_dir.rglob("*") if p.is_file() and p.suffix.lower() in SUPPORTED_EXTENSIONS)
+            sorted(
+                p
+                for p in d_dir.rglob("*")
+                if p.is_file()
+                and p.suffix.lower() in SUPPORTED_EXTENSIONS
+                and p.name.lower() != "index.md"
+            )
         )
     if extra_doc_paths:
         doc_paths.extend(Path(p) for p in extra_doc_paths)

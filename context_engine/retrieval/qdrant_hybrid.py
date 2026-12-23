@@ -80,6 +80,7 @@ class HybridSearchResult:
     rerank_applied: bool = False
     rerank_cache_hit: Optional[bool] = None
     embed_cache_hit: Optional[bool] = None
+    llm_tokens: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -90,6 +91,7 @@ class HybridSearchResult:
             "rerank_applied": self.rerank_applied,
             "rerank_cache_hit": self.rerank_cache_hit,
             "embed_cache_hit": self.embed_cache_hit,
+            "llm_tokens": self.llm_tokens,
             "chunks": [c.to_dict() for c in self.chunks],
         }
 
@@ -170,7 +172,7 @@ class QdrantHybridRetriever:
         query: str,
         candidates: list[RetrievedChunk],
         top_k: int,
-    ) -> tuple[list[RetrievedChunk], bool]:
+    ) -> tuple[list[RetrievedChunk], bool, int]:
         preview_items = []
         for idx, ch in enumerate(candidates):
             preview_items.append(
@@ -214,7 +216,7 @@ class QdrantHybridRetriever:
         final_chunks = ranked[:top_k]
         for rank_idx, ch in enumerate(final_chunks, start=1):
             ch.rerank_rank = rank_idx
-        return final_chunks, resp.cache_hit
+        return final_chunks, resp.cache_hit, int(resp.total_tokens or 0)
 
     def search(
         self,
@@ -303,9 +305,12 @@ class QdrantHybridRetriever:
 
             rerank_applied = False
             rerank_cache_hit: Optional[bool] = None
+            rerank_tokens = 0
             if use_rerank and len(candidates) > 1:
                 try:
-                    final_chunks, rerank_cache_hit = self._listwise_rerank(query, candidates, top_k=top_k)
+                    final_chunks, rerank_cache_hit, rerank_tokens = self._listwise_rerank(
+                        query, candidates, top_k=top_k
+                    )
                     rerank_applied = True
                 except Exception as exc:
                     logger.warning("Rerank failed, keeping RRF ordering: %s", exc)
@@ -322,6 +327,7 @@ class QdrantHybridRetriever:
                 rerank_applied=rerank_applied,
                 rerank_cache_hit=rerank_cache_hit,
                 embed_cache_hit=(embed_resp.cache_hit_rate == 1.0),
+                llm_tokens=rerank_tokens,
             )
             if span is not None:
                 span.update(

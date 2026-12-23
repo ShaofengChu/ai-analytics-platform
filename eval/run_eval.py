@@ -41,6 +41,7 @@ from agent.observability import ObservabilityManager
 from agent.realtime import RealtimeMetricsService
 from agent.semantic import MetricFlowService
 from context_engine.retrieval.qdrant_hybrid import QdrantHybridRetriever
+from context_engine.retrieval.router import RetrievalRouter
 
 load_dotenv(ROOT_DIR / ".env")
 
@@ -282,6 +283,7 @@ def run_eval(
     enable_verified_few_shot: bool = True,
     enable_memory: bool = True,
     milestone_label: Optional[str] = None,
+    retrieval_strategy: Optional[str] = None,
 ) -> dict[str, Any]:
     all_items = yaml.safe_load(golden_set_path.read_text(encoding="utf-8")) or []
     stage_upper = stage.upper()
@@ -301,6 +303,12 @@ def run_eval(
     rt_service = RealtimeMetricsService(cache=cache)
     llm = GeminiGateway(cache=cache, observability=obs)
     retriever = QdrantHybridRetriever(gateway=llm, observability=obs)
+    retrieval_router = RetrievalRouter(gateway=llm, observability=obs, hybrid_retriever=retriever)
+    resolved_doc_strategy = (
+        retrieval_strategy
+        if retrieval_strategy
+        else ("hybrid" if stage_upper == "M3" else "auto")
+    )
 
     dataset_name = f"golden_set_{stage_upper.lower()}_ja_en" if stage_upper != "M2" else DATASET_NAME
     if sync_dataset and obs.enabled:
@@ -331,8 +339,12 @@ def run_eval(
     recall_at_5_scores: list[float] = []
     tool_recall_scores: list[float] = []
     doc_recall_scores: list[float] = []
+    doc_recall_all_scores: list[float] = []
+    fact_hit_scores: list[float] = []
+    doc_pass_flags: list[bool] = []
     sql_first_pass_flags: list[bool] = []
     total_sql_repairs = 0
+    total_retrieval_tokens = 0
     verified_query_hits = 0
     verified_fast_path_hits = 0
     langfuse_traces_created = 0
@@ -347,6 +359,7 @@ def run_eval(
             mf_service=mf_service,
             rt_service=rt_service,
             retriever=retriever,
+            retrieval_router=retrieval_router,
             llm=llm,
         )
         wf = AnalyticsWorkflow(services=services)
@@ -380,6 +393,7 @@ def run_eval(
                 thread_id=f"eval_{run_batch_id}_{q_id}",
                 enable_memory=enable_memory,
                 enable_verified_few_shot=enable_verified_few_shot,
+                retrieval_strategy=resolved_doc_strategy,
                 trace_name=f"eval_{db_milestone}_{q_id}",
                 stage_tag=db_milestone,
             )
@@ -428,6 +442,8 @@ def run_eval(
                 else 1.0
             )
             doc_recall_scores.append(doc_recall)
+            item_ret_tokens = sum(int(rr.get("llm_tokens") or 0) for rr in (state.get("rag_results") or []))
+            total_retrieval_tokens += item_ret_tokens
 
             evidence_blob = (
                 json.dumps(
@@ -448,6 +464,10 @@ def run_eval(
             req_facts = [str(f) for f in (it.get("required_facts") or [])]
             fact_hits = sum(1 for f in req_facts if f.lower() in evidence_blob)
             fact_hit_rate = (fact_hits / len(req_facts)) if req_facts else 1.0
+            if must_cite:
+                doc_recall_all_scores.append(doc_recall)
+                fact_hit_scores.append(fact_hit_rate)
+                doc_pass_flags.append(bool(doc_recall == 1.0 and fact_hit_rate >= 0.75))
 
             citations = state.get("citations") or []
             sql_ok = (not it.get("require_sql")) or any(
@@ -517,6 +537,9 @@ def run_eval(
                     "sql_attempts": sql_attempts,
                     "sql_repair_count": sql_repairs,
                     "sql_first_pass_success": sql_fp,
+                    "retrieval_tokens": item_ret_tokens,
+                    "fact_hit_rate": round(fact_hit_rate, 6),
+                    "doc_recall": round(doc_recall, 6) if must_cite else None,
                     "verified_queries_recalled": recalled_vqr_count,
                     "verified_fast_path_hit": fast_path_hit,
                     "detail": detail_msg,
@@ -538,12 +561,16 @@ def run_eval(
             try:
                 if intent == "doc_search":
                     chosen_tool = "search_context"
-                    search_res = retriever.search(
+                    search_res = retrieval_router.search(
                         query=question,
                         role=role,
+                        strategy=resolved_doc_strategy,
                         top_k=5,
                         use_rerank=True,
                     )
+                    item_ret_tokens = int(getattr(search_res, "llm_tokens", 0) or 0)
+                    total_tokens += item_ret_tokens
+                    total_retrieval_tokens += item_ret_tokens
                     question_cache_all_hit = (
                         question_cache_all_hit
                         and bool(search_res.embed_cache_hit)
@@ -557,6 +584,7 @@ def run_eval(
                     else:
                         recall_at_5 = 1.0 if search_res.chunks else 0.0
                     recall_at_5_scores.append(recall_at_5)
+                    doc_recall_all_scores.append(recall_at_5)
 
                     tool_payload_for_llm = {
                         "tool": "search_context",
@@ -591,7 +619,9 @@ def run_eval(
                     req_facts = [str(f) for f in (it.get("required_facts") or [])]
                     fact_hits = sum(1 for f in req_facts if f.lower() in corpus_lower)
                     fact_hit_rate = (fact_hits / len(req_facts)) if req_facts else 1.0
+                    fact_hit_scores.append(fact_hit_rate)
                     passed = (recall_at_5 == 1.0) and (fact_hit_rate >= 0.8)
+                    doc_pass_flags.append(bool(passed))
                     detail_msg = (
                         f"recall@5={recall_at_5:.2f}, fact_hit={fact_hits}/{len(req_facts)}, "
                         f"retrieved={sorted(retrieved_paths)}"
@@ -800,10 +830,10 @@ def run_eval(
             if intent == "metric":
                 obs.score_trace(trace_id, "max_rel_error_pct", max_rel_err_pct, comment=detail_msg)
 
-        run_id = f"{stage}_{run_batch_id}_{q_id}"
+        run_id = f"{db_milestone}_{run_batch_id}_{q_id}"
         _write_eval_run_row(
             run_id=run_id,
-            milestone=stage,
+            milestone=db_milestone,
             strategy_tag=strategy_tag,
             question_id=q_id,
             lang=lang,
@@ -860,10 +890,14 @@ def run_eval(
         else None
     )
 
+    total_llm_tokens = sum(int(r["total_tokens"]) for r in item_results)
+    effective_strategy = retrieval_router.resolve_strategy(resolved_doc_strategy)
+
     summary = {
         "stage": stage,
         "milestone": db_milestone,
         "strategy_tag": strategy_tag,
+        "retrieval_strategy": effective_strategy,
         "run_batch_id": run_batch_id,
         "total_questions": total_q,
         "passed_questions": passed_q,
@@ -874,8 +908,15 @@ def run_eval(
         "avg_recall_at_5": round(sum(recall_at_5_scores) / len(recall_at_5_scores), 6) if recall_at_5_scores else None,
         "avg_tool_recall": round(sum(tool_recall_scores) / len(tool_recall_scores), 6) if tool_recall_scores else None,
         "avg_doc_recall": round(sum(doc_recall_scores) / len(doc_recall_scores), 6) if doc_recall_scores else None,
+        "doc_question_count": len(doc_pass_flags),
+        "doc_pass_rate": round(sum(1 for f in doc_pass_flags if f) / len(doc_pass_flags), 6) if doc_pass_flags else None,
+        "avg_doc_recall_all": round(sum(doc_recall_all_scores) / len(doc_recall_all_scores), 6) if doc_recall_all_scores else None,
+        "avg_fact_hit_rate": round(sum(fact_hit_scores) / len(fact_hit_scores), 6) if fact_hit_scores else None,
         "sql_first_pass_rate": sql_first_pass_rate,
         "total_sql_repairs": total_sql_repairs,
+        "total_tokens": total_llm_tokens,
+        "avg_tokens_per_question": round(total_llm_tokens / total_q, 2) if total_q else 0.0,
+        "total_retrieval_tokens": total_retrieval_tokens,
         "avg_latency_ms": avg_latency_ms,
         "p50_latency_ms": p50_latency_ms,
         "p95_latency_ms": p95_latency_ms,
@@ -901,6 +942,7 @@ def main() -> None:
     parser.add_argument("--no-verified-few-shot", action="store_true", help="Disable verified query recall/fast-path.")
     parser.add_argument("--no-memory", action="store_true", help="Disable user_memory loading.")
     parser.add_argument("--milestone-label", default=None, help="Override eval_runs.milestone column.")
+    parser.add_argument("--strategy", default=None, help="Retrieval strategy: hybrid | tree_index | llm_wiki | auto.")
     args = parser.parse_args()
 
     summary = run_eval(
@@ -910,6 +952,7 @@ def main() -> None:
         enable_verified_few_shot=not args.no_verified_few_shot,
         enable_memory=not args.no_memory,
         milestone_label=args.milestone_label,
+        retrieval_strategy=args.strategy,
     )
 
     print("=" * 72)

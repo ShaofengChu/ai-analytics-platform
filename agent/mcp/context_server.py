@@ -21,6 +21,7 @@ from agent.realtime import RealtimeMetricsService
 from agent.sandbox import SPILL_ROW_THRESHOLD, DuckDBSandbox
 from agent.semantic import MetricFlowService
 from context_engine.retrieval.qdrant_hybrid import QdrantHybridRetriever
+from context_engine.retrieval.router import RetrievalRouter
 
 load_dotenv()
 
@@ -32,6 +33,7 @@ _executor: Optional[SafeBigQueryExecutor] = None
 _mf_service: Optional[MetricFlowService] = None
 _rt_service: Optional[RealtimeMetricsService] = None
 _retriever: Optional[QdrantHybridRetriever] = None
+_retrieval_router: Optional[RetrievalRouter] = None
 _sandbox: Optional[DuckDBSandbox] = None
 _memory: Optional[MemoryService] = None
 
@@ -80,6 +82,13 @@ def _get_retriever() -> QdrantHybridRetriever:
     if _retriever is None:
         _retriever = QdrantHybridRetriever()
     return _retriever
+
+
+def _get_retrieval_router() -> RetrievalRouter:
+    global _retrieval_router
+    if _retrieval_router is None:
+        _retrieval_router = RetrievalRouter(hybrid_retriever=_get_retriever())
+    return _retrieval_router
 
 
 def _get_sandbox() -> DuckDBSandbox:
@@ -191,19 +200,18 @@ def query_realtime_metrics(
 @mcp.tool()
 def search_context(
     query: str,
-    strategy: str = "hybrid",
+    strategy: str = "auto",
     role: str = "analyst",
     lang_filter: Optional[str] = None,
     doc_type_filter: Optional[str] = None,
     top_k: int = 5,
     use_rerank: bool = True,
 ) -> dict[str, Any]:
-    """Search multi-format JA/EN business documents in Qdrant with Dense+Sparse RRF and ACL pre-filter."""
-    if strategy != "hybrid":
-        raise ValueError(f"Unsupported strategy '{strategy}' in M3 (supported: 'hybrid').")
-    result = _get_retriever().search(
+    """Search multi-format JA/EN documents via `hybrid`, `tree_index`, `llm_wiki`, or `auto` (empirical winner)."""
+    result = _get_retrieval_router().search(
         query=query,
         role=role,
+        strategy=strategy,
         top_k=top_k,
         lang_filter=lang_filter,
         doc_type_filter=doc_type_filter,

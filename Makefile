@@ -3,9 +3,10 @@
         dbt-debug dbt-parse dbt-compile dbt-build dbt-build-full dbt-test dbt-snapshot \
         mf-validate mf-list \
         init-topics submit-flink produce-anomaly run-bq-sink \
-        test-m1 test-m1-5 test-m2 test-m3 test-m4 test-m5 \
-        verify-m1 verify-m1-5 verify-m2 verify-m3 verify-m4 verify-m5 \
-        rag-sync rag-sync-live seed-verified-queries lint-context eval eval-m3 eval-m4 eval-m5 ui
+        test-m1 test-m1-5 test-m2 test-m3 test-m4 test-m5 test-m6 \
+        verify-m1 verify-m1-5 verify-m2 verify-m3 verify-m4 verify-m5 verify-m6 \
+        rag-sync rag-sync-live seed-verified-queries lint-context \
+        build-tree-index compile-wiki eval eval-m3 eval-m4 eval-m5 eval-m6 ui
 
 -include .env
 export
@@ -116,6 +117,9 @@ test-m4:
 test-m5:
 	$(PYTEST) tests/test_m5_memory_verified_lint.py
 
+test-m6:
+	$(PYTEST) tests/test_m6_ab_retrieval.py
+
 verify-m1: up-core dbt-debug dbt-build dbt-build test-m1
 
 verify-m1-5: up-core up-stream init-topics submit-flink produce-anomaly run-bq-sink dbt-build test-m1-5
@@ -153,6 +157,18 @@ eval-m5:
 	uv run --env-file .env python eval/benchmark_m5.py
 
 verify-m5: up-core up-obs seed-verified-queries lint-context eval-m5 test-m5
+
+# --- M6 3-Way Knowledge Organization A/B Experiment ---
+build-tree-index:
+	uv run --env-file .env python -m context_engine.retrieval.tree_index --build
+
+compile-wiki:
+	uv run --env-file .env python -m context_engine.retrieval.wiki_compiler --compile
+
+eval-m6:
+	uv run --env-file .env python eval/compare_runs.py
+
+verify-m6: up-core up-obs build-tree-index compile-wiki eval-m6 test-m6
 
 # --- Forward-Compatible Stubs (M6+) ---
 ui:
