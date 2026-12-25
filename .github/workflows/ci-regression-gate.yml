@@ -78,9 +78,40 @@ jobs:
           print("Dual Power BI PBIP validation passed.")
           PY
 
+      - name: Parse dbt project & validate certified contracts
+        run: |
+          uv run dbt parse --project-dir dbt --profiles-dir dbt
+          uv run pytest tests/test_m1_foundation.py -k "dbt_profiles or dbt_manifest"
+
   unit-and-ui-regression:
     name: Deterministic Unit & Verifier Tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ai_analytics
+          POSTGRES_PASSWORD: ai_analytics_dev
+          POSTGRES_DB: ai_analytics
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ai_analytics -d ai_analytics"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      qdrant:
+        image: qdrant/qdrant:v1.13.6
+        ports:
+          - 6333:6333
+    env:
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ai_analytics
+      POSTGRES_PASSWORD: ai_analytics_dev
+      POSTGRES_DB: ai_analytics
+      QDRANT_HOST: 127.0.0.1
+      QDRANT_PORT: "6333"
     steps:
       - uses: actions/checkout@v4
 
@@ -91,6 +122,56 @@ jobs:
 
       - name: Sync dependencies
         run: uv sync --frozen
+
+      - name: Cache Docling & HuggingFace models
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/huggingface
+            ~/.cache/docling
+          key: docling-models-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: |
+            docling-models-${{ runner.os }}-
+
+      - name: Ensure system libraries for Docling / RapidOCR
+        run: |
+          if ! ldconfig -p | grep -q "libGL.so.1"; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0
+          fi
+
+      - name: Parse dbt manifest & semantic manifest
+        run: uv run dbt parse --project-dir dbt --profiles-dir dbt
+
+      - name: Wait for Qdrant & initialize PostgreSQL core schema
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:6333/readyz >/dev/null 2>&1; then
+              echo "Qdrant is ready."
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "Qdrant failed to become ready within 30s."
+              exit 1
+            fi
+            sleep 1
+          done
+          uv run python - <<'PY'
+          from pathlib import Path
+          import psycopg
+
+          sql = Path("postgres/init/02_init_schema.sql").read_text(encoding="utf-8")
+          with psycopg.connect(
+              host="127.0.0.1",
+              port=5432,
+              user="ai_analytics",
+              password="ai_analytics_dev",
+              dbname="ai_analytics",
+              connect_timeout=5,
+              autocommit=True,
+          ) as conn:
+              conn.execute(sql)
+          print("PostgreSQL core schema initialized.")
+          PY
 
       - name: Run unit tests (subgraphs, verifier, guards, assembler, sandbox)
         run: |
@@ -109,6 +190,11 @@ jobs:
           POSTGRES_DB: ai_analytics
         ports:
           - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ai_analytics -d ai_analytics"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
       qdrant:
         image: qdrant/qdrant:v1.13.6
         ports:
@@ -126,4 +212,5 @@ jobs:
         with:
           python-version: "3.12"
       - run: uv sync --frozen
-      - run: uv run pytest tests/test_m1_foundation.py -k "compose or red_lines"
+      - run: uv run dbt parse --project-dir dbt --profiles-dir dbt
+      - run: uv run pytest tests/test_m1_foundation.py -k "compose or forbidden or dbt_profiles or dbt_manifest"

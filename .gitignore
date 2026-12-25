@@ -18,10 +18,12 @@ dbt/logs/
 dbt/dbt_packages/
 
 # Local Lakehouse / Data
-data/
+data/*
+!data/powerbi/
 *.duckdb
 *.duckdb.wal
 *.parquet
+!data/powerbi/*.parquet
 eval/last_eval_summary.json
 
 # OS

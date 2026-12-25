@@ -1,0 +1,20 @@
+{
+  "export_dir": "C:/Develop/ai-analytics-platform/data/powerbi",
+  "eval_runs_count": 1556,
+  "milestones_covered": [
+    "M2",
+    "M3",
+    "M4",
+    "M5",
+    "M6",
+    "M7",
+    "M8"
+  ],
+  "total_bq_bytes_scanned": 744488960,
+  "bq_free_tier_usage_pct": 0.067711,
+  "files": {
+    "eval_runs.parquet": 92215,
+    "milestone_summary.parquet": 2669,
+    "quota_and_cache_summary.parquet": 1637
+  }
+}
